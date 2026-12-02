@@ -1,0 +1,39 @@
+# Test builds: every push to develop builds an installable zip and attaches it
+# to the workflow run (Actions tab → the run → Artifacts). Nothing is uploaded
+# to CurseForge or published as a GitHub release.
+name: Test build
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:   # also lets you start one by hand from the Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # the packager reads tag history for the version
+
+      - name: Package (no uploads)
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -d   # -d: build the zip but skip every upload
+
+      # The download keeps the DpadHeal folder (plus a note) so it can be
+      # dropped straight into AddOns.
+      - name: Prepare the download
+        run: |
+          mkdir -p out
+          cp -r .release/DpadHeal out/
+          printf 'DpadHeal TEST BUILD from the develop branch (%s).\nCopy the DpadHeal folder into World of Warcraft\\_forever_\\Interface\\AddOns\\ and /reload.\n' "$(git describe --tags --always)" > out/HOW-TO-INSTALL.txt
+
+      - name: Attach the download to this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: DpadHeal-test-build
+          path: out/
+          retention-days: 30

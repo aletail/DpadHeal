@@ -622,6 +622,7 @@ local MACRO_PREFIX = "DH:"
 local HEAL_SPELL_IDS = {
 	-- Priest
 	2050, 2054, 2060, 2061, 139, 17, 33076, 32546, 528, 552, 6346, 10060,
+	1277371, -- Divine Grace (WoW Forever)
 	-- Shaman
 	331, 8004, 1064, 974, 526, 2870,
 	-- Druid

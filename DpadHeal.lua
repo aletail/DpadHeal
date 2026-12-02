@@ -1175,6 +1175,7 @@ local function BuildSettings()
 	help:SetText(
 		"DpadHeal puts a Prev/Next party action in your gamepad bar's d-pad slots. Trigger combos on the "
 		.. "d-pad are untouched. Whatever was in those slots runs while DpadHeal is off.\n\n"
+		.. "Choose which spells go to your pick under DpadHeal > Healing spells.\n"
 		.. "Slash commands: /dph (this page), /dph toggle, /dph heals, /dph reset, /dph debug")
 
 	panel:SetScript("OnShow", function()
@@ -1310,6 +1311,170 @@ function DH.EditHealList(op, typed)
 	DH.QueueConvert()  -- applies it (after combat if you're in a fight)
 end
 
+-- Turn one spell on or off for your pick from the settings page. If that
+-- matches DpadHeal's built-in list, your override is simply cleared.
+function DH.SetHealSpell(name, on)
+	if not name then return end
+	local builtIn = HealNames()[name] and true or false
+	DB.healAdd[name], DB.healRemove[name] = nil, nil
+	if on ~= builtIn then
+		if on then DB.healAdd[name] = true else DB.healRemove[name] = true end
+	end
+	DH.QueueConvert()  -- applies it (after combat if you're in a fight)
+end
+
+---------------------------------------------------------------------------
+-- Settings sub-page: Healing spells (tick = goes to your pick)
+---------------------------------------------------------------------------
+local function HelpfulSpell(id)
+	local ok, help = pcall(C_Spell.IsSpellHelpful, id)
+	return ok and notSecret(help) and help and true or false
+end
+
+-- Spells worth listing: helpful spells on your bars, anything on the
+-- built-in list, and anything you've added or removed.
+local function CandidateSpells()
+	local list, seen = {}, {}
+	local function add(name, icon)
+		if name and notSecret(name) and not seen[name] then
+			seen[name] = true
+			list[#list + 1] = { name = name, icon = icon }
+		end
+	end
+	for slot = 1, MAX_SLOT do
+		if HasAction(slot) then
+			local kind, id = GetActionInfo(slot)
+			local spellID = (kind == "spell" and id) or (kind == "macro" and CDB.converted[slot])
+			if spellID and (HelpfulSpell(spellID) or IsHealSpell(spellID)) then
+				local name = C_Spell.GetSpellName(spellID)
+				add(name, C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID))
+			end
+		end
+	end
+	for name in pairs(DB.healAdd) do
+		local info = C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(name)
+		add(name, info and info.iconID)
+	end
+	for name in pairs(DB.healRemove) do
+		local info = C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(name)
+		add(name, info and info.iconID)
+	end
+	table.sort(list, function(a, b) return a.name < b.name end)
+	return list
+end
+
+local function BuildHealSettings(parent)
+	local panel = CreateFrame("Frame")
+	panel:Hide()
+	panel.name = "Healing spells"
+
+	local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+	title:SetPoint("TOPLEFT", 16, -16)
+	title:SetText("Healing spells")
+	local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+	sub:SetWidth(580)
+	sub:SetJustifyH("LEFT")
+	sub:SetText("Ticked spells go to the member you pick with the d-pad; unticked ones stay normal spells. "
+		.. "Shown: helpful spells on your bars. Changes apply out of combat.")
+
+	local sf = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+	sf:SetPoint("TOPLEFT", 12, -70)
+	sf:SetPoint("BOTTOMRIGHT", -34, 70)
+	local content = CreateFrame("Frame", nil, sf)
+	content:SetSize(540, 10)
+	sf:SetScrollChild(content)
+
+	local empty = content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+	empty:SetPoint("TOPLEFT", 8, -8)
+	empty:SetText("No helpful spells on your bars yet.")
+
+	local rows = {}
+	local function Row(i)
+		if rows[i] then return rows[i] end
+		local r = CreateFrame("Frame", nil, content)
+		r:SetSize(540, 28)
+		r:SetPoint("TOPLEFT", 0, -(i - 1) * 30)
+		r.cb = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+		r.cb:SetPoint("LEFT", 0, 0)
+		r.icon = r:CreateTexture(nil, "ARTWORK")
+		r.icon:SetSize(22, 22)
+		r.icon:SetPoint("LEFT", r.cb, "RIGHT", 4, 0)
+		r.label = r:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		r.label:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+		r.tag = r:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+		r.tag:SetPoint("LEFT", r.label, "RIGHT", 10, 0)
+		rows[i] = r
+		return r
+	end
+
+	local function Refresh()
+		local list = CandidateSpells()
+		local builtIn = HealNames()
+		for _, r in ipairs(rows) do r:Hide() end
+		empty:SetShown(#list == 0)
+		for i, sp in ipairs(list) do
+			local r = Row(i)
+			local name = sp.name
+			r.icon:SetTexture(sp.icon or 134400)
+			r.label:SetText(name)
+			local on
+			if DB.healAdd[name] then on = true; r.tag:SetText("added by you")
+			elseif DB.healRemove[name] then on = false; r.tag:SetText("removed by you")
+			else on = builtIn[name] and true or false; r.tag:SetText(on and "default" or "") end
+			r.cb:SetChecked(on)
+			r.cb:SetScript("OnClick", function(cb)
+				DH.SetHealSpell(name, cb:GetChecked() and true or false)
+				Refresh()
+			end)
+			r:Show()
+		end
+		content:SetHeight(math.max(10, #list * 30))
+	end
+
+	-- Add a spell that isn't on your bars yet.
+	local addLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	addLabel:SetPoint("BOTTOMLEFT", 16, 36)
+	addLabel:SetText("Add a spell by name:")
+	local box = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+	box:SetSize(220, 24)
+	box:SetPoint("LEFT", addLabel, "RIGHT", 12, 0)
+	box:SetAutoFocus(false)
+	local addBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+	addBtn:SetSize(80, 24)
+	addBtn:SetPoint("LEFT", box, "RIGHT", 8, 0)
+	addBtn:SetText("Add")
+	local function DoAdd()
+		local text = box:GetText():match("^%s*(.-)%s*$")
+		if text ~= "" then
+			DH.EditHealList("add", text)
+			box:SetText("")
+			Refresh()
+		end
+		box:ClearFocus()
+	end
+	addBtn:SetScript("OnClick", DoAdd)
+	box:SetScript("OnEnterPressed", DoAdd)
+	box:SetScript("OnEscapePressed", function(b) b:ClearFocus() end)
+
+	local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+	resetBtn:SetSize(160, 24)
+	resetBtn:SetPoint("BOTTOMLEFT", 16, 8)
+	resetBtn:SetText("Undo my changes")
+	resetBtn:SetScript("OnClick", function()
+		wipe(DB.healAdd); wipe(DB.healRemove)
+		DH.QueueConvert()
+		Refresh()
+	end)
+
+	panel:SetScript("OnShow", Refresh)
+	panel:SetScript("OnHide", function() box:ClearFocus() end)
+
+	if Settings.RegisterCanvasLayoutSubcategory then
+		Settings.RegisterCanvasLayoutSubcategory(parent, panel, "Healing spells")
+	end
+end
+
 ---------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------
@@ -1390,6 +1555,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		if DB.toggleKey == "PADSOCIAL" then DB.toggleKey = nil end
 		DB.healMethod = nil  -- setting from a pre-release test build
 		BuildSettings()
+		BuildHealSettings(category)
 	elseif event == "PLAYER_LOGIN" then
 		Init()
 	elseif event == "PLAYER_LOGOUT" then

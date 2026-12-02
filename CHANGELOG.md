@@ -6,6 +6,7 @@
 - Fixed: Lightning Shield, Fire Nova and other non-heals were being swapped and failed to cast. They're put back automatically.
 - New: `/dph heals` shows which spells on your bars go to your pick. `/dph heal add <spell>` and `/dph heal remove <spell>` adjust the list, and `/dph heal reset` undoes your changes.
 - Added Divine Grace (Priest, WoW Forever) to the healing spell list.
+- New settings page, **Options > AddOns > DpadHeal > Healing spells**: tick or untick the helpful spells on your bars to choose which go to your pick, or add one by name.
 
 ## 1.0.1
 

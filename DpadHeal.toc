@@ -3,6 +3,7 @@
 ## Notes: D-pad Up/Down pick a party member to heal; heals go to your pick, attacks to your target. Built for WoW Forever's gamepad UI.
 ## Author: aletail
 ## Version: @project-version@
+## X-Curse-Project-ID: 1845831
 ## IconTexture: Interface\Icons\Spell_Holy_FlashHeal
 ## AddonCompartmentFunc: DpadHeal_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: DpadHeal_OnAddonCompartmentEnter

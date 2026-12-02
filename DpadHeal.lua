@@ -280,15 +280,34 @@ end
 local unitFrames = {}
 local lastScan = 0
 
+-- Buff/debuff displays also say which unit they show ("player"), so skip
+-- anything that is part of one: aura buttons (an "index"), aura headers
+-- (a "filter"), and anything inside them or named like them.
+local function IsAuraThing(f)
+	local depth = 0
+	while f and depth < 4 do
+		if f.GetAttribute and (f:GetAttribute("filter") or f:GetAttribute("index")) then return true end
+		local name = f.GetName and f:GetName()
+		if name and (name:find("Buff") or name:find("Debuff") or name:find("Aura")) then return true end
+		f = f.GetParent and f:GetParent()
+		depth = depth + 1
+	end
+	return false
+end
+
 local function ScanUnitFrames()
 	lastScan = GetTime()
 	wipe(unitFrames)
 	local f = EnumerateFrames()
 	while f do
 		pcall(function()
-			if f ~= btn and f ~= toggle and f:IsVisible() and FrameUnit(f) then
+			-- Unit frames are buttons at least party-frame sized (not icons,
+			-- not the containers that hold them).
+			local t = f:GetObjectType()
+			if f ~= btn and f ~= toggle and (t == "Button" or t == "CheckButton")
+				and f:IsVisible() and FrameUnit(f) then
 				local w, h = f:GetSize()
-				if w and h and w >= 20 and w <= 400 and h >= 10 and h <= 200 then
+				if w and h and w >= 40 and w <= 400 and h >= 16 and h <= 200 and not IsAuraThing(f) then
 					unitFrames[#unitFrames + 1] = f
 				end
 			end

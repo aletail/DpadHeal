@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed: when you picked yourself, the highlight also lit up your buff icons and the box around them. It now appears only on real party, raid and player frames.
+
 ## 1.0.0 (2026-12-01)
 
 First release.

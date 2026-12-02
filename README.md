@@ -2,6 +2,8 @@
 
 Controller healing for **WoW Forever**'s gamepad UI. D-pad **Up / Down** pick the party member you want to heal. Your heals go to that person, while your attacks still go to your target.
 
+> **Disclaimer:** DpadHeal was coded by Claude, an AI that has never pressed a d-pad, held a controller, or been yelled at for letting the tank die. It got here through about 40 rounds of "that didn't work, here's my `/dph debug`" from someone who had. All bugs are lovingly AI-generated; all fixes were earned in combat.
+
 DpadHeal adds to the game's own UI instead of replacing it. It uses your existing party frames and gamepad bar, and it doesn't take over any controller buttons, so trigger combos on the d-pad keep working.
 
 ## Features

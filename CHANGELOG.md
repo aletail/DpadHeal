@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2 (2026-12-02)
 
 - Changed: DpadHeal now uses a list of known healing spells (heals, heals over time, shields, cleanses and a few helpful spells cast on others) to decide what goes to your pick, instead of "any helpful spell". Totems, self-buffs and utility spells stay normal spells.
 - Fixed: Lightning Shield, Fire Nova and other non-heals were being swapped and failed to cast. They're put back automatically.

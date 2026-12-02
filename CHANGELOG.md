@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: self-only spells such as Lightning Shield and Inner Fire were treated as heals and swapped for "cast on my pick" macros, so they failed to cast. Only heals that can target others are swapped now, and spells swapped by mistake are put back when you log in.
+
 ## 1.0.1
 
 - Fixed: when you picked yourself, the highlight also lit up your buff icons and the box around them. It now appears only on real party, raid and player frames.

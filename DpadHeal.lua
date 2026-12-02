@@ -618,7 +618,17 @@ local function IsHealSpell(spellID)
 	local harm = C_Spell.IsSpellHarmful and C_Spell.IsSpellHarmful(spellID)
 	if not notSecret(help) or not notSecret(harm) then return false end
 	-- Spells that can also hit enemies (Holy Shock, Penance) are left alone.
-	return help and not harm
+	if not help or harm then return false end
+	-- Self-only spells (Lightning Shield, Inner Fire, ...) can't be cast on
+	-- your pick, so they stay normal spells: a heal must have a range.
+	if C_Spell.SpellHasRange then
+		local ranged = C_Spell.SpellHasRange(spellID)
+		if notSecret(ranged) and not ranged then return false end
+	end
+	local info = C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellID)
+	local maxRange = info and info.maxRange
+	if maxRange ~= nil and notSecret(maxRange) and maxRange <= 0 then return false end
+	return true
 end
 
 local function FocusMacroBody(name)
@@ -686,6 +696,20 @@ function DH.ConvertHeals(quiet)
 	if GetCursorInfo() then
 		if quiet then return false end
 		ClearCursor()
+	end
+	-- Put back any spell that was switched but doesn't count as a heal now
+	-- (e.g. self-only buffs switched by an older version).
+	for slot, spellID in pairs(CDB.converted) do
+		if not IsHealSpell(spellID) then
+			local kind = GetActionInfo(slot)
+			local name = kind == "macro" and GetActionText(slot)
+			if name and name:sub(1, #MACRO_PREFIX) == MACRO_PREFIX then
+				Pickup("spell", spellID)
+				PlaceAction(slot)
+				ClearCursor()
+			end
+			CDB.converted[slot] = nil
+		end
 	end
 	local done, full = 0, false
 	for _, h in ipairs(FindHeals()) do

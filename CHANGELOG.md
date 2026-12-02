@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Fixed: self-only spells such as Lightning Shield and Inner Fire were treated as heals and swapped for "cast on my pick" macros, so they failed to cast. Only heals that can target others are swapped now, and spells swapped by mistake are put back when you log in.
+- Changed: DpadHeal now uses a list of known healing spells (heals, heals over time, shields, cleanses and a few helpful spells cast on others) to decide what goes to your pick, instead of "any helpful spell". Totems, self-buffs and utility spells stay normal spells.
+- Fixed: Lightning Shield, Fire Nova and other non-heals were being swapped and failed to cast. They're put back automatically.
+- New: `/dph heals` shows which spells on your bars go to your pick. `/dph heal add <spell>` and `/dph heal remove <spell>` adjust the list, and `/dph heal reset` undoes your changes.
 
 ## 1.0.1
 

@@ -31,6 +31,8 @@ local DEFAULTS = {
 	keyset = 1,
 	hideFocusFrame = true,  -- hide the default focus frame (your focus is your heal pick)
 	toggleKey = nil,        -- on/off key, applied by DpadHeal itself
+	healAdd = {},           -- [spell name] = true: also send this spell to your pick
+	healRemove = {},        -- [spell name] = true: never send this spell to your pick
 }
 
 -- Per character (bars and macros are per character).
@@ -612,23 +614,40 @@ end
 local MAX_SLOT = 200
 local MACRO_PREFIX = "DH:"
 
-local function IsHealSpell(spellID)
-	if not (C_Spell and C_Spell.IsSpellHelpful) then return false end
-	local help = C_Spell.IsSpellHelpful(spellID)
-	local harm = C_Spell.IsSpellHarmful and C_Spell.IsSpellHarmful(spellID)
-	if not notSecret(help) or not notSecret(harm) then return false end
-	-- Spells that can also hit enemies (Holy Shock, Penance) are left alone.
-	if not help or harm then return false end
-	-- Self-only spells (Lightning Shield, Inner Fire, ...) can't be cast on
-	-- your pick, so they stay normal spells: a heal must have a range.
-	if C_Spell.SpellHasRange then
-		local ranged = C_Spell.SpellHasRange(spellID)
-		if notSecret(ranged) and not ranged then return false end
+-- Healing spells DpadHeal sends to your pick: heals, heals over time,
+-- shields, cleanses and a few helpful spells cast on others. Listed by spell
+-- ID (rank 1); every rank counts, matched by name in the game's language.
+-- Not listed = stays a normal spell (totems, self-buffs, utility). Spells
+-- that also hit enemies (Holy Shock, Penance) are left out on purpose.
+local HEAL_SPELL_IDS = {
+	-- Priest
+	2050, 2054, 2060, 2061, 139, 17, 33076, 32546, 528, 552, 6346, 10060,
+	-- Shaman
+	331, 8004, 1064, 974, 526, 2870,
+	-- Druid
+	5185, 8936, 774, 18562, 33763, 2782, 2893, 8946, 29166,
+	-- Paladin
+	635, 19750, 633, 1022, 1044, 6940, 4987, 1152,
+}
+
+local healNames
+local function HealNames()
+	if healNames then return healNames end
+	local names, count = {}, 0
+	for _, id in ipairs(HEAL_SPELL_IDS) do
+		local n = C_Spell.GetSpellName(id)
+		if n and notSecret(n) then names[n] = true; count = count + 1 end
 	end
-	local info = C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellID)
-	local maxRange = info and info.maxRange
-	if maxRange ~= nil and notSecret(maxRange) and maxRange <= 0 then return false end
-	return true
+	if count > 0 then healNames = names end  -- spell data not loaded yet: try again later
+	return names
+end
+
+local function IsHealSpell(spellID)
+	local name = C_Spell.GetSpellName(spellID)
+	if not name or not notSecret(name) then return false end
+	if DB and DB.healRemove and DB.healRemove[name] then return false end
+	if DB and DB.healAdd and DB.healAdd[name] then return true end
+	return HealNames()[name] or false
 end
 
 local function FocusMacroBody(name)
@@ -1155,7 +1174,7 @@ local function BuildSettings()
 	help:SetText(
 		"DpadHeal puts a Prev/Next party action in your gamepad bar's d-pad slots. Trigger combos on the "
 		.. "d-pad are untouched. Whatever was in those slots runs while DpadHeal is off.\n\n"
-		.. "Slash commands: /dph (this page), /dph toggle, /dph reset, /dph debug")
+		.. "Slash commands: /dph (this page), /dph toggle, /dph heals, /dph reset, /dph debug")
 
 	panel:SetScript("OnShow", function()
 		for _, f in ipairs(refreshers) do f() end
@@ -1242,6 +1261,55 @@ function DH.ShowDebug()
 end
 
 ---------------------------------------------------------------------------
+-- Heal list: see and adjust which spells go to your pick.
+---------------------------------------------------------------------------
+function DH.ListHeals()
+	local onBars, seen = {}, {}
+	for slot = 1, MAX_SLOT do
+		if HasAction(slot) then
+			local kind, id = GetActionInfo(slot)
+			local spellID = (kind == "spell" and id) or (kind == "macro" and CDB.converted[slot])
+			local name = spellID and C_Spell.GetSpellName(spellID)
+			if name and not seen[name] and IsHealSpell(spellID) then
+				seen[name] = true
+				onBars[#onBars + 1] = name
+			end
+		end
+	end
+	table.sort(onBars)
+	Print("Heals on your bars that go to your pick: " .. (#onBars > 0 and table.concat(onBars, ", ") or "none"))
+	local add, rem = {}, {}
+	for n in pairs(DB.healAdd) do add[#add + 1] = n end
+	for n in pairs(DB.healRemove) do rem[#rem + 1] = n end
+	if #add > 0 then Print("Added by you: " .. table.concat(add, ", ")) end
+	if #rem > 0 then Print("Removed by you: " .. table.concat(rem, ", ")) end
+	Print("Change with /dph heal add <spell>, /dph heal remove <spell>, /dph heal reset")
+end
+
+function DH.EditHealList(op, typed)
+	if not typed or typed == "" then return end
+	-- Find the spell's proper name (the slash command arrives lower-cased).
+	local info = C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(typed)
+	local name = info and info.name
+	if not name then
+		Print("Couldn't find a spell called \"" .. typed .. "\". Check the spelling (as in your spellbook).")
+		return
+	end
+	if op == "add" then
+		DB.healRemove[name] = nil
+		DB.healAdd[name] = true
+		Print(name .. " will go to your pick.")
+	elseif op == "remove" then
+		DB.healAdd[name] = nil
+		DB.healRemove[name] = true
+		Print(name .. " will stay a normal spell.")
+	else
+		return
+	end
+	DH.QueueConvert()  -- applies it (after combat if you're in a fight)
+end
+
+---------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------
 SLASH_DPADHEAL1 = "/dpadheal"
@@ -1250,6 +1318,15 @@ SlashCmdList.DPADHEAL = function(msg)
 	msg = (msg or ""):lower():match("^%s*(.-)%s*$")
 	if msg == "toggle" then
 		DH.SetEnabled(not toggle:GetAttribute("enabled"))
+	elseif msg == "heals" then
+		DH.ListHeals()
+	elseif msg:match("^heal add ") or msg:match("^heal remove ") then
+		local op, spell = msg:match("^heal (%a+) (.+)$")
+		DH.EditHealList(op, spell)
+	elseif msg == "heal reset" then
+		wipe(DB.healAdd); wipe(DB.healRemove)
+		Print("Your heal list changes were cleared.")
+		DH.QueueConvert()
 	elseif msg == "reset" then
 		StaticPopup_Show("DPADHEAL_RESET")
 	elseif msg == "debug" then
@@ -1292,7 +1369,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		DpadHealDB = DpadHealDB or {}
 		DB = DpadHealDB
 		for k, v in pairs(DEFAULTS) do
-			if DB[k] == nil then DB[k] = v end
+			if DB[k] == nil then DB[k] = (type(v) == "table") and {} or v end
 		end
 		DpadHealCharDB = DpadHealCharDB or {}
 		CDB = DpadHealCharDB

@@ -19,7 +19,7 @@ DpadHeal adds to the game's own UI instead of replacing it. It uses your existin
 DpadHeal makes two changes to your action bars. Both can be undone in one step.
 
 1. **Your d-pad Up and Down slots** on the gamepad bar get a small *Prev / Next party member* action with arrow icons. Whatever was in those slots before is remembered. While DpadHeal is off, the slots do that original action again.
-2. **Your heal spells** are replaced by small macros named `DH:<spell>` that cast `[@focus,help,nodead][]`. They keep the same icon and tooltip, and they're how heals reach your pick. Spells that can both heal and damage, such as Holy Shock and Penance, are left alone.
+2. **Your healing spells** are replaced by small macros named `DH:<spell>` that cast `[@focus,help,nodead][]`. They keep the same icon and tooltip, and they're how heals reach your pick. Only spells on DpadHeal's list of known healing spells are swapped: heals, heals over time, shields, cleanses and a few helpful spells cast on others. Totems, self-buffs and other spells are never touched. Spells that can both heal and damage, such as Holy Shock and Penance, are left alone. Type `/dph heals` to see which spells on your bars are swapped, and `/dph heal add <spell>` or `/dph heal remove <spell>` to change that.
 
 **To undo everything,** type `/dph reset` or click **Reset DpadHeal...** in the settings. Your d-pad slots and heals go back to how they were, DpadHeal's macros are deleted, and DpadHeal is turned off. The d-pad slots are also put back when you log out, so disabling the addon leaves your bars as they were.
 
@@ -38,6 +38,8 @@ DpadHeal uses your **focus** as the heal pick, so it isn't a good fit if you als
 | --- | --- |
 | `/dph` | Open settings |
 | `/dph toggle` | Turn DpadHeal on or off (out of combat) |
+| `/dph heals` | List the spells on your bars that go to your pick |
+| `/dph heal add <spell>` / `/dph heal remove <spell>` | Send a spell to your pick, or keep it a normal spell (`/dph heal reset` undoes your changes) |
 | `/dph reset` | Undo all of DpadHeal's changes and turn it off |
 | `/dph debug` | Show diagnostic info (selectable text, handy for bug reports) |
 

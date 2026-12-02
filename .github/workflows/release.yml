@@ -1,0 +1,26 @@
+# Builds DpadHeal and publishes it whenever a version tag (v1.0.1, v1.1.0, ...)
+# is pushed: a GitHub release with the zip, plus CurseForge once
+# "## X-Curse-Project-ID" is in DpadHeal.toc and the CF_API_KEY secret is set.
+name: Package and release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # lets the packager create the GitHub release
+    env:
+      CF_API_KEY: ${{ secrets.CF_API_KEY }}
+      GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the packager reads tag history for the version
+
+      - name: Package and upload
+        uses: BigWigsMods/packager@v2

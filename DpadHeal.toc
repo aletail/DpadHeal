@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: DpadHeal
+## Notes: D-pad Up/Down pick a party member to heal; heals go to your pick, attacks to your target. Built for WoW Forever's gamepad UI.
+## Author: aletail
+## Version: 1.0.0
+## IconTexture: Interface\Icons\Spell_Holy_FlashHeal
+## AddonCompartmentFunc: DpadHeal_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: DpadHeal_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: DpadHeal_OnAddonCompartmentLeave
+## SavedVariables: DpadHealDB
+## SavedVariablesPerCharacter: DpadHealCharDB
+
+Bindings.xml
+DpadHeal.lua

@@ -1,0 +1,11 @@
+package-as: DpadHeal
+
+ignore:
+  - README.md
+  - CHANGELOG.md
+  - .gitignore
+  - .pkgmeta
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

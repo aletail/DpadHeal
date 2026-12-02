@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="CLICK DpadHealToggle:LeftButton" header="DPADHEAL" category="ADDONS"/>
+	<Binding name="CLICK DpadHealButton:Up" category="ADDONS"/>
+	<Binding name="CLICK DpadHealButton:Down" category="ADDONS"/>
+</Bindings>

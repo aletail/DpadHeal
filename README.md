@@ -1,0 +1,75 @@
+# DpadHeal
+
+Controller healing for **WoW Forever**'s gamepad UI. D-pad **Up / Down** pick the party member you want to heal. Your heals go to that person, while your attacks still go to your target.
+
+DpadHeal adds to the game's own UI instead of replacing it. It uses your existing party frames and gamepad bar, and it doesn't take over any controller buttons, so trigger combos on the d-pad keep working.
+
+## Features
+
+- **D-pad party selection:** Up and Down move your heal pick through you and your party (or your raid). During combat, dead members are skipped. Out of combat you can still pick them, so you can resurrect them.
+- **Heals go to your pick automatically:** heals on your bars are sent to the member you picked. If you have no friendly pick, they go to your target as usual. Attacks always go to your target.
+- **Highlight on your party frames:** your pick gets a soft green highlight, a pulsing glow and a pointer. This works on the default party and raid frames and on frame addons such as Cell, Grid2, VuhDo and ElvUI.
+- **On/off key:** bind any key or controller button (for example a stick click). You can turn DpadHeal **off** any time. If you turn it **on** during combat, it switches on once the fight ends.
+- **Tidy UI:** it optionally hides the default focus frame. Settings are under **Options → AddOns → DpadHeal** and in the minimap addon menu.
+
+## Important: what DpadHeal changes
+
+DpadHeal makes two changes to your action bars. Both can be undone in one step.
+
+1. **Your d-pad Up and Down slots** on the gamepad bar get a small *Prev / Next party member* action with arrow icons. Whatever was in those slots before is remembered. While DpadHeal is off, the slots do that original action again.
+2. **Your heal spells** are replaced by small macros named `DH:<spell>` that cast `[@focus,help,nodead][]`. They keep the same icon and tooltip, and they're how heals reach your pick. Spells that can both heal and damage, such as Holy Shock and Penance, are left alone.
+
+**To undo everything,** type `/dph reset` or click **Reset DpadHeal...** in the settings. Your d-pad slots and heals go back to how they were, DpadHeal's macros are deleted, and DpadHeal is turned off. The d-pad slots are also put back when you log out, so disabling the addon leaves your bars as they were.
+
+DpadHeal uses your **focus** as the heal pick, so it isn't a good fit if you also use focus for other things, such as interrupts.
+
+## Install
+
+1. Download the latest release and unzip it into:
+   `World of Warcraft\_forever_\Interface\AddOns\`
+2. Make sure the folder is called `DpadHeal` and contains `DpadHeal.toc`.
+3. Turn on the gamepad UI, log in, and press d-pad Up or Down.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `/dph` | Open settings |
+| `/dph toggle` | Turn DpadHeal on or off (out of combat) |
+| `/dph reset` | Undo all of DpadHeal's changes and turn it off |
+| `/dph debug` | Show diagnostic info (selectable text, handy for bug reports) |
+
+## Settings
+
+- **Enabled:** on or off.
+- **On/off key:** click it, then press a key or controller button.
+- **Selection:** *Focus* (heals go to your pick, attacks to your target) or *Target* (your pick becomes your target).
+- **Buttons:** d-pad Up/Down, Down/Up (reversed) or Left/Right.
+- **Send heals to my pick automatically.**
+- **Hide the default focus frame.**
+
+## Known limitations
+
+- Built for WoW Forever's **gamepad UI**. It finds the d-pad slots on that bar, so it won't set up the d-pad without it.
+- Addons can't change your bars during combat. Icons may only update after a fight, and new heals you add are switched after combat.
+- Offline party members can't be skipped. The game doesn't let secure addon code check that.
+- In a raid, Up and Down go through all raid members in order. A smarter raid order (your group only, or tanks first) is planned.
+
+## Reporting bugs
+
+Please open an issue with:
+- what you did and what happened instead,
+- the output of `/dph debug` (click it, then Ctrl+A and Ctrl+C),
+- any Lua error text (`/console scriptErrors 1` shows errors in game).
+
+## Updating for new patches
+
+Each WoW Forever patch changes the interface number. If the game lists DpadHeal as *out of date*, update the `## Interface:` line in `DpadHeal.toc`. You can find the current number with:
+
+```
+/run print(select(4, GetBuildInfo()))
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

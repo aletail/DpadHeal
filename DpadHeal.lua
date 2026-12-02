@@ -1,0 +1,1313 @@
+-- DpadHeal
+-- Controller healing for WoW Forever: d-pad Up/Down pick a party member to
+-- heal (shown with a highlight on your party frames). Heals on your bars go
+-- to that pick; attacks still go to your target.
+--
+-- How the d-pad works: DpadHeal doesn't take over any controller buttons.
+-- It puts a small "previous / next party member" action into the d-pad Up
+-- and Down slots of the gamepad bar. Forever keeps handling the d-pad as
+-- usual, so trigger combos (and every other layer) are untouched.
+
+local ADDON = ...
+local DH = {}
+_G.DpadHeal = DH
+
+local KEYSETS = {
+	{ prev = "PADDUP",   next = "PADDDOWN",  label = "D-pad Up / Down" },
+	{ prev = "PADDDOWN", next = "PADDUP",    label = "D-pad Down / Up (reversed)" },
+	{ prev = "PADDLEFT", next = "PADDRIGHT", label = "D-pad Left / Right" },
+}
+
+local MODES = {
+	focus  = "Focus (heals go to your pick, attacks to your target)",
+	target = "Target (your pick becomes your target)",
+}
+
+local DB_VERSION = 7
+
+local DEFAULTS = {
+	enabled = true,         -- on/off (your on/off key flips this)
+	mode = "focus",         -- "focus" or "target"
+	keyset = 1,
+	hideFocusFrame = true,  -- hide the default focus frame (your focus is your heal pick)
+	toggleKey = nil,        -- on/off key, applied by DpadHeal itself
+}
+
+-- Per character (bars and macros are per character).
+local CHAR_DEFAULTS = {
+	converted = {},   -- [action slot] = spellID swapped for a "heal my pick" macro
+	autoHeals = true, -- automatically send heals on your bars to your pick
+	dpad = {},        -- ["prev"/"next"] = { slot = n, orig = { kind, id/name } }
+}
+
+local DB, CDB
+local TOGGLE_CMD = "CLICK DpadHealToggle:LeftButton"
+
+local function notSecret(v)
+	return not (issecretvalue and issecretvalue(v))
+end
+
+local function Print(msg)
+	print("|cff33ccffDpadHeal:|r " .. msg)
+end
+
+local function CanChange()
+	if InCombatLockdown() then
+		Print("Settings can't be changed in combat. (Your on/off key still works.)")
+		return false
+	end
+	return true
+end
+
+-- Keybinding menu labels
+BINDING_HEADER_DPADHEAL = "DpadHeal"
+_G["BINDING_NAME_CLICK DpadHealToggle:LeftButton"] = "Turn DpadHeal on/off"
+_G["BINDING_NAME_CLICK DpadHealButton:Up"] = "Previous party member"
+_G["BINDING_NAME_CLICK DpadHealButton:Down"] = "Next party member"
+
+---------------------------------------------------------------------------
+-- On/off switch. A secure button (so your on/off key works in combat) that's
+-- never seen. Turning OFF also clears your focus, so heals go to your target.
+---------------------------------------------------------------------------
+local toggle = CreateFrame("Button", "DpadHealToggle", UIParent, "SecureActionButtonTemplate, SecureHandlerBaseTemplate")
+toggle:SetSize(1, 1)
+toggle:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+toggle:SetAlpha(0)
+toggle:EnableMouse(false)
+toggle:RegisterForClicks("AnyDown", "AnyUp")
+toggle:SetAttribute("pressphase", true)
+
+toggle:WrapScript(toggle, "OnClick", [[
+	-- One flip per press, whether the game acts on key down or key up.
+	if down ~= self:GetAttribute("pressphase") then return false end
+	local on = not self:GetAttribute("enabled")
+	-- Turning ON mid-fight waits for combat to end (it couldn't fully switch
+	-- on until then). Pressing again before that cancels it. OFF works any time.
+	if on and PlayerInCombat() then
+		self:SetAttribute("pendingon", not self:GetAttribute("pendingon"))
+		self:SetAttribute("type", nil)
+		return
+	end
+	self:SetAttribute("pendingon", false)
+	self:SetAttribute("enabled", on)
+	if on then
+		self:SetAttribute("type", nil)
+	else
+		self:SetAttribute("type", "macro")
+		self:SetAttribute("macrotext", "/clearfocus")
+	end
+]])
+
+---------------------------------------------------------------------------
+-- The party cycle button. Pressed by the d-pad slot macros ("Up" = previous,
+-- "Down" = next). Order: you, party1-4 (or raid1-40 in a raid).
+-- While DpadHeal is off it does whatever the d-pad slot did before.
+---------------------------------------------------------------------------
+local btn = CreateFrame("Button", "DpadHealButton", UIParent, "SecureActionButtonTemplate, SecureHandlerBaseTemplate")
+btn:RegisterForClicks("AnyDown", "AnyUp")
+btn:SetAttribute("seltype", "focus")
+btn:SetAttribute("idx", 0)
+btn:SetAttribute("pressphase", true)
+btn:SetFrameRef("toggle", toggle)
+
+btn:WrapScript(btn, "OnClick", [[
+	-- One step per press (keybinds send both down and up).
+	if down ~= nil and down ~= self:GetAttribute("pressphase") then
+		return false
+	end
+	local tag = (button == "Up") and "prev" or "next"
+
+	local tog = self:GetFrameRef("toggle")
+	if not (tog and tog:GetAttribute("enabled")) then
+		-- DpadHeal is off: do what this d-pad slot did before DpadHeal.
+		self:SetAttribute("unit", nil)
+		self:SetAttribute("type", self:GetAttribute("off" .. tag .. "type"))
+		self:SetAttribute("spell", self:GetAttribute("off" .. tag .. "spell"))
+		self:SetAttribute("macro", self:GetAttribute("off" .. tag .. "macro"))
+		self:SetAttribute("item", self:GetAttribute("off" .. tag .. "item"))
+		return
+	end
+
+	self:SetAttribute("type", self:GetAttribute("seltype"))
+
+	-- In combat, skip dead members (out of combat they stay pickable, so you
+	-- can select someone to resurrect).
+	local skipDead = PlayerInCombat()
+	local list = newtable()
+	local n = 0
+	if UnitExists("raid1") then
+		for i = 1, 40 do
+			local u = "raid" .. i
+			if UnitExists(u) and not (skipDead and (UnitIsDead(u) or UnitIsGhost(u))) then
+				n = n + 1; list[n] = u
+			end
+		end
+	else
+		if not (skipDead and (UnitIsDead("player") or UnitIsGhost("player"))) then
+			n = 1; list[1] = "player"
+		end
+		for i = 1, 4 do
+			local u = "party" .. i
+			if UnitExists(u) and not (skipDead and (UnitIsDead(u) or UnitIsGhost(u))) then
+				n = n + 1; list[n] = u
+			end
+		end
+	end
+	if n == 0 then return false end
+
+	local idx = self:GetAttribute("idx") or 0
+	if idx > n then idx = 0 end
+	if tag == "prev" then
+		idx = idx - 1
+		if idx < 1 then idx = n end
+	else
+		idx = idx + 1
+		if idx > n then idx = 1 end
+	end
+
+	self:SetAttribute("idx", idx)
+	self:SetAttribute("unit", list[idx])
+]])
+
+local function Visible(f)
+	return f and f.IsVisible and f:IsVisible()
+end
+
+---------------------------------------------------------------------------
+-- Heal-pick highlight: a soft green wash, a thin border, a gently pulsing
+-- glow and a pointer on the left. Works on the default party/raid frames
+-- and on frame addons (Cell, Grid2, VuhDo, ElvUI, ...): they're all secure
+-- unit buttons that say which group member they show.
+---------------------------------------------------------------------------
+local HL = { r = 0.25, g = 1.0, b = 0.5 }
+
+local function Gradient(tex, orient, a1, a2)
+	tex:SetColorTexture(1, 1, 1, 1)
+	if CreateColor and tex.SetGradient then
+		tex:SetGradient(orient, CreateColor(HL.r, HL.g, HL.b, a1), CreateColor(HL.r, HL.g, HL.b, a2))
+	elseif tex.SetGradientAlpha then
+		tex:SetGradientAlpha(orient, HL.r, HL.g, HL.b, a1, HL.r, HL.g, HL.b, a2)
+	else
+		tex:SetColorTexture(HL.r, HL.g, HL.b, (a1 + a2) / 2)
+	end
+end
+
+local function NewGlow()
+	local glow = CreateFrame("Frame", nil, UIParent)
+	glow:EnableMouse(false)
+	glow:Hide()
+
+	local fill = glow:CreateTexture(nil, "ARTWORK")
+	fill:SetPoint("TOPLEFT", 1, -1)
+	fill:SetPoint("BOTTOMRIGHT", -1, 1)
+	fill:SetBlendMode("ADD")
+	Gradient(fill, "HORIZONTAL", 0.35, 0.0)
+
+	local function Line(p1, p2, w, h)
+		local t = glow:CreateTexture(nil, "OVERLAY")
+		t:SetColorTexture(HL.r, HL.g, HL.b, 0.95)
+		t:SetPoint(p1)
+		t:SetPoint(p2)
+		if w then t:SetWidth(w) end
+		if h then t:SetHeight(h) end
+	end
+	Line("TOPLEFT", "TOPRIGHT", nil, 1.5)
+	Line("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1.5)
+	Line("TOPLEFT", "BOTTOMLEFT", 1.5, nil)
+	Line("TOPRIGHT", "BOTTOMRIGHT", 1.5, nil)
+
+	local pulse = CreateFrame("Frame", nil, glow)
+	pulse:SetAllPoints()
+	local G = 7
+	local function Halo(orient, a1, a2, place)
+		local t = pulse:CreateTexture(nil, "BACKGROUND")
+		t:SetBlendMode("ADD")
+		place(t)
+		Gradient(t, orient, a1, a2)
+	end
+	Halo("VERTICAL", 0.5, 0, function(t)
+		t:SetPoint("BOTTOMLEFT", glow, "TOPLEFT"); t:SetPoint("BOTTOMRIGHT", glow, "TOPRIGHT"); t:SetHeight(G)
+	end)
+	Halo("VERTICAL", 0, 0.5, function(t)
+		t:SetPoint("TOPLEFT", glow, "BOTTOMLEFT"); t:SetPoint("TOPRIGHT", glow, "BOTTOMRIGHT"); t:SetHeight(G)
+	end)
+	Halo("HORIZONTAL", 0, 0.5, function(t)
+		t:SetPoint("TOPRIGHT", glow, "TOPLEFT"); t:SetPoint("BOTTOMRIGHT", glow, "BOTTOMLEFT"); t:SetWidth(G)
+	end)
+	Halo("HORIZONTAL", 0.5, 0, function(t)
+		t:SetPoint("TOPLEFT", glow, "TOPRIGHT"); t:SetPoint("BOTTOMLEFT", glow, "BOTTOMRIGHT"); t:SetWidth(G)
+	end)
+
+	local pointer = pulse:CreateTexture(nil, "OVERLAY")
+	pointer:SetSize(18, 18)
+	pointer:SetPoint("RIGHT", glow, "LEFT", -2, 0)
+	pointer:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollUp-Up")
+	pointer:SetRotation(-math.pi / 2)
+	pointer:SetVertexColor(HL.r, HL.g, HL.b)
+
+	local anim = pulse:CreateAnimationGroup()
+	anim:SetLooping("BOUNCE")
+	local fade = anim:CreateAnimation("Alpha")
+	fade:SetFromAlpha(1)
+	fade:SetToAlpha(0.35)
+	fade:SetDuration(0.9)
+	fade:SetSmoothing("IN_OUT")
+	glow:SetScript("OnShow", function() anim:Play() end)
+	glow:SetScript("OnHide", function() anim:Stop() end)
+	return glow
+end
+
+local glows = {}  -- pool, one per highlighted frame
+
+local function IsGroupUnit(u)
+	return type(u) == "string" and notSecret(u)
+		and (u == "player" or u:match("^party%d$") or u:match("^raid%d+$")) and true or false
+end
+
+-- Which group member a frame shows: its secure "unit" attribute, or the
+-- fields the default frames use.
+local function FrameUnit(f)
+	local u
+	pcall(function()
+		u = f.GetAttribute and f:GetAttribute("unit")
+		if not IsGroupUnit(u) then u = rawget(f, "displayedUnit") or rawget(f, "unit") end
+	end)
+	return IsGroupUnit(u) and u or nil
+end
+
+-- Unit frames currently on screen (cached; rebuilt when the group or the
+-- layout changes, or when the pick can't be found).
+local unitFrames = {}
+local lastScan = 0
+
+local function ScanUnitFrames()
+	lastScan = GetTime()
+	wipe(unitFrames)
+	local f = EnumerateFrames()
+	while f do
+		pcall(function()
+			if f ~= btn and f ~= toggle and f:IsVisible() and FrameUnit(f) then
+				local w, h = f:GetSize()
+				if w and h and w >= 20 and w <= 400 and h >= 10 and h <= 200 then
+					unitFrames[#unitFrames + 1] = f
+				end
+			end
+		end)
+		f = EnumerateFrames(f)
+	end
+end
+
+function DH.RescanFrames()
+	ScanUnitFrames()
+	DH.UpdateGlow()
+end
+
+local function Matches(sel)
+	local hits, playerFrameHit = {}, nil
+	for _, f in ipairs(unitFrames) do
+		local u = Visible(f) and FrameUnit(f)
+		if u then
+			local same = UnitIsUnit(sel, u)
+			if notSecret(same) and same then
+				if f == PlayerFrame then playerFrameHit = f else hits[#hits + 1] = f end
+			end
+		end
+	end
+	-- The player frame only counts if no party frame shows you.
+	if #hits == 0 and playerFrameHit then hits[1] = playerFrameHit end
+	return hits
+end
+
+function DH.UpdateGlow()
+	for _, g in ipairs(glows) do g:Hide() end
+	local sel = DB and DB.mode or "focus"
+	if not (DB and DB.enabled) or not UnitExists(sel) then return end
+	local hits = Matches(sel)
+	if #hits == 0 and GetTime() - lastScan > 2 then
+		ScanUnitFrames()  -- frames may have been rebuilt; look again (at most every 2s)
+		hits = Matches(sel)
+	end
+	for i, f in ipairs(hits) do
+		local g = glows[i] or NewGlow()
+		glows[i] = g
+		g:ClearAllPoints()
+		g:SetPoint("TOPLEFT", f, "TOPLEFT", -1, 1)
+		g:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 1, -1)
+		g:SetFrameStrata(f:GetFrameStrata())
+		g:SetFrameLevel(f:GetFrameLevel() + 10)
+		g:Show()
+	end
+	DH.glowReport = #hits
+end
+
+if CompactUnitFrame_SetUnit then
+	hooksecurefunc("CompactUnitFrame_SetUnit", function() DH.UpdateGlow() end)
+end
+
+---------------------------------------------------------------------------
+-- Finding the d-pad slots on Forever's gamepad bar. The d-pad and face
+-- buttons are "...TopBarActionButton1-8" in two groups of four; the group
+-- on the left is the d-pad, and up = highest, down = lowest, and so on.
+---------------------------------------------------------------------------
+local function ButtonSized(f)
+	if not Visible(f) then return false end
+	local w, h = f:GetSize()
+	return w and h and w >= 8 and h >= 8 and w <= 100 and h <= 100
+end
+
+local function FindDpadButton(key)
+	local groups = {}
+	local f = EnumerateFrames()
+	while f do
+		pcall(function()
+			local name = f:GetName()
+			local n = name and name:match("^GamepadMainActionBarFrame.*TopBarActionButton(%d+)$")
+			if n and ButtonSized(f) then
+				local g = math.floor((tonumber(n) - 1) / 4) + 1
+				groups[g] = groups[g] or {}
+				local x, y = f:GetCenter()
+				if x and y then table.insert(groups[g], { f = f, x = x, y = y }) end
+			end
+		end)
+		f = EnumerateFrames(f)
+	end
+	local dpad, dpadX
+	for _, g in pairs(groups) do
+		if #g >= 2 then
+			local sx = 0
+			for _, b in ipairs(g) do sx = sx + b.x end
+			sx = sx / #g
+			if not dpadX or sx < dpadX then dpad, dpadX = g, sx end
+		end
+	end
+	if not dpad then return nil end
+	local best
+	for _, b in ipairs(dpad) do
+		if not best
+			or (key == "PADDUP" and b.y > best.y)
+			or (key == "PADDDOWN" and b.y < best.y)
+			or (key == "PADDLEFT" and b.x < best.x)
+			or (key == "PADDRIGHT" and b.x > best.x) then
+			best = b
+		end
+	end
+	return best and best.f
+end
+
+-- Action slot number used by a d-pad direction on the gamepad bar's normal layer.
+local dpadFrames = {}
+local function SlotForKey(key)
+	local f = dpadFrames[key]
+	if not ButtonSized(f) then
+		f = FindDpadButton(key)
+		dpadFrames[key] = f
+	end
+	local a = f and rawget(f, "action")
+	if type(a) == "number" and a > 0 then return a, f end
+	return nil, f
+end
+
+---------------------------------------------------------------------------
+-- The d-pad slot macros. Each holds "/click DpadHealButton Up|Down". While
+-- on, the icon is an arrow; while off, it shows what the slot held before.
+---------------------------------------------------------------------------
+local CYCLE_MACRO = { prev = "DpadHeal Prev", next = "DpadHeal Next" }
+local ARROWS = {
+	PADDUP = "Misc_ArrowLUp", PADDDOWN = "Misc_ArrowDown",
+	PADDLEFT = "Misc_ArrowLeft", PADDRIGHT = "Misc_ArrowRight",
+}
+local dpadPending = false
+local lastIcon = {}
+
+local function Pickup(kind, idOrName)
+	if kind == "spell" then
+		((C_Spell and C_Spell.PickupSpell) or PickupSpell)(idOrName)
+	elseif kind == "macro" then
+		local i = GetMacroIndexByName(idOrName)
+		if i and i > 0 then PickupMacro(i) end
+	elseif kind == "item" then
+		((C_Item and C_Item.PickupItem) or PickupItem)(idOrName)
+	end
+end
+
+local function ReadSlot(slot)
+	if not HasAction(slot) then return { kind = "empty" } end
+	local kind, id = GetActionInfo(slot)
+	if kind == "spell" then return { kind = "spell", id = id } end
+	if kind == "macro" then
+		local name = GetActionText(slot)
+		if name == "DpadHeal Prev" or name == "DpadHeal Next" then return { kind = "empty" } end
+		return { kind = "macro", name = name }
+	end
+	if kind == "item" then return { kind = "item", id = id } end
+	return { kind = kind or "unknown", id = id }
+end
+
+local function IsOurs(slot, tag)
+	return HasAction(slot) and GetActionInfo(slot) == "macro" and GetActionText(slot) == CYCLE_MACRO[tag]
+end
+
+-- Name of what the original slot held (for the off icon and messages).
+local function OrigName(o)
+	if not o then return nil end
+	if o.kind == "spell" then return C_Spell.GetSpellName(o.id) end
+	if o.kind == "item" then return "item:" .. tostring(o.id) end
+	if o.kind == "macro" then
+		local i = GetMacroIndexByName(o.name or "")
+		local sid = i and i > 0 and GetMacroSpell and GetMacroSpell(i)
+		return (sid and C_Spell.GetSpellName(sid)) or o.name
+	end
+end
+
+local function CycleMacroBody(tag, orig)
+	local phase = GetCVarBool("ActionButtonUseKeyDown") and " true" or ""
+	local click = "/click DpadHealButton " .. (tag == "prev" and "Up" or "Down") .. phase
+	if not DB.enabled and orig and orig.kind ~= "empty" then
+		local n = OrigName(orig)
+		if n then return "#showtooltip " .. n .. "\n" .. click end
+	end
+	return click
+end
+
+local function EnsureCycleMacro(tag, key, orig)
+	local name = CYCLE_MACRO[tag]
+	local body = CycleMacroBody(tag, orig)
+	local icon = ARROWS[key] or "INV_MISC_QUESTIONMARK"
+	if not DB.enabled and body:find("^#showtooltip") then icon = "INV_MISC_QUESTIONMARK" end
+	local idx = GetMacroIndexByName(name)
+	if idx and idx > 0 then
+		local _, _, curBody = GetMacroInfo(idx)
+		if curBody ~= body or lastIcon[tag] ~= icon then
+			EditMacro(idx, name, icon, body)
+			lastIcon[tag] = icon
+		end
+		return idx
+	end
+	lastIcon[tag] = icon
+	local _, numChar = GetNumMacros()
+	if numChar >= (MAX_CHARACTER_MACROS or 30) then return nil end
+	return CreateMacro(name, icon, body, true)
+end
+
+-- What the cycle button does while DpadHeal is off: the slot's original action.
+local function SetOffAttrs(tag, o)
+	local t, spell, macro, item
+	if o and o.kind == "spell" then t, spell = "spell", o.id
+	elseif o and o.kind == "macro" then t, macro = "macro", o.name
+	elseif o and o.kind == "item" then t, item = "item", "item:" .. tostring(o.id) end
+	btn:SetAttribute("off" .. tag .. "type", t)
+	btn:SetAttribute("off" .. tag .. "spell", spell)
+	btn:SetAttribute("off" .. tag .. "macro", macro)
+	btn:SetAttribute("off" .. tag .. "item", item)
+end
+
+-- Put the slot back the way it was before DpadHeal (keeps the record unless asked).
+local function RestoreSlot(tag, forget)
+	local rec = CDB.dpad[tag]
+	if not rec or not rec.slot then return end
+	if IsOurs(rec.slot, tag) then
+		local o = rec.orig or { kind = "empty" }
+		if GetCursorInfo() then ClearCursor() end
+		if o.kind == "empty" then
+			PickupAction(rec.slot)
+		else
+			Pickup(o.kind, o.kind == "macro" and o.name or o.id)
+			PlaceAction(rec.slot)
+		end
+		ClearCursor()
+	end
+	if forget then CDB.dpad[tag] = nil end
+end
+
+-- Make sure both d-pad slots hold DpadHeal's macros, remembering what was
+-- there before. Out of combat only.
+function DH.SyncDpad()
+	if not DB then return end
+	if InCombatLockdown() then dpadPending = true; return end
+	if GetCursorInfo() then C_Timer.After(0.5, DH.SyncDpad); return end
+	dpadPending = false
+	local ks = KEYSETS[DB.keyset] or KEYSETS[1]
+	local slots = { prev = SlotForKey(ks.prev), next = SlotForKey(ks.next) }
+	-- Buttons setting changed: give both old slots back first.
+	for _, tag in ipairs({ "prev", "next" }) do
+		local rec = CDB.dpad[tag]
+		if rec and rec.slot and slots[tag] and rec.slot ~= slots[tag] then
+			RestoreSlot("prev", true)
+			RestoreSlot("next", true)
+			wipe(lastIcon)
+			break
+		end
+	end
+	local found = 0
+	for _, tag in ipairs({ "prev", "next" }) do
+		local key = ks[tag]
+		local slot = slots[tag]
+		local rec = CDB.dpad[tag]
+		if slot and not DB.enabled then
+			-- Off: leave the slot alone, except a slot that was empty before
+			-- DpadHeal is emptied again (no leftover arrow).
+			found = found + 1
+			if rec then
+				if IsOurs(slot, tag) then
+					if not rec.orig or rec.orig.kind == "empty" then
+						PickupAction(slot)
+						ClearCursor()
+					else
+						EnsureCycleMacro(tag, key, rec.orig)  -- shows the original's icon
+					end
+				end
+				SetOffAttrs(tag, rec.orig)
+			end
+		elseif slot then
+			found = found + 1
+			rec = CDB.dpad[tag] or {}
+			CDB.dpad[tag] = rec
+			rec.slot = slot
+			if not IsOurs(slot, tag) then
+				-- Whatever is there now becomes "what this slot does when off".
+				rec.orig = ReadSlot(slot)
+				local idx = EnsureCycleMacro(tag, key, rec.orig)
+				if idx then
+					PickupMacro(idx)
+					PlaceAction(slot)
+					ClearCursor()
+				else
+					Print("Your character macro slots are full; free one so DpadHeal can use the d-pad.")
+				end
+			else
+				EnsureCycleMacro(tag, key, rec.orig)
+			end
+			SetOffAttrs(tag, rec.orig)
+		elseif rec then
+			SetOffAttrs(tag, rec.orig)
+		end
+	end
+	DH.dpadFound = found
+	return found
+end
+
+---------------------------------------------------------------------------
+-- Focus heals: heals on your bars become small macros that cast on your
+-- pick (focus), or on your target if you have no friendly pick. Automatic.
+---------------------------------------------------------------------------
+local MAX_SLOT = 200
+local MACRO_PREFIX = "DH:"
+
+local function IsHealSpell(spellID)
+	if not (C_Spell and C_Spell.IsSpellHelpful) then return false end
+	local help = C_Spell.IsSpellHelpful(spellID)
+	local harm = C_Spell.IsSpellHarmful and C_Spell.IsSpellHarmful(spellID)
+	if not notSecret(help) or not notSecret(harm) then return false end
+	-- Spells that can also hit enemies (Holy Shock, Penance) are left alone.
+	return help and not harm
+end
+
+local function FocusMacroBody(name)
+	if DB and (not DB.enabled or DB.mode ~= "focus") then
+		return "#showtooltip " .. name .. "\n/cast " .. name
+	end
+	return "#showtooltip " .. name .. "\n/cast [@focus,help,nodead][] " .. name
+end
+
+local syncPending = false
+function DH.SyncMacroBodies()
+	if InCombatLockdown() then syncPending = true; return end
+	syncPending = false
+	for i = (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 30), 1, -1 do
+		local name, icon, body = GetMacroInfo(i)
+		if name and name:sub(1, #MACRO_PREFIX) == MACRO_PREFIX and body then
+			local spell = body:match("/cast %b[]%b[] ([^\n]+)") or body:match("/cast ([^\n%[]+)")
+			if spell then
+				spell = spell:gsub("%s+$", "")
+				local want = FocusMacroBody(spell)
+				if body ~= want then EditMacro(i, name, icon, want) end
+			end
+		end
+	end
+end
+
+local function GetOrCreateHealMacro(name)
+	local mname = (MACRO_PREFIX .. name):sub(1, 16)
+	local idx = GetMacroIndexByName(mname)
+	local body = FocusMacroBody(name)
+	if idx and idx > 0 then
+		EditMacro(idx, mname, "INV_MISC_QUESTIONMARK", body)
+		return idx
+	end
+	local _, numChar = GetNumMacros()
+	if numChar >= (MAX_CHARACTER_MACROS or 30) then return nil end
+	return CreateMacro(mname, "INV_MISC_QUESTIONMARK", body, true)
+end
+
+local function FindHeals()
+	local found = {}
+	for slot = 1, MAX_SLOT do
+		if HasAction(slot) then
+			local kind, id = GetActionInfo(slot)
+			if kind == "spell" and id and IsHealSpell(id) then
+				found[#found + 1] = { slot = slot, spellID = id }
+			end
+		end
+	end
+	return found
+end
+
+-- Heal macros DpadHeal must keep even though they aren't on a bar
+-- (they're what a d-pad slot does while DpadHeal is off).
+local function KeptMacroNames()
+	local keep = {}
+	for _, rec in pairs(CDB.dpad) do
+		if rec.orig and rec.orig.kind == "macro" and rec.orig.name then keep[rec.orig.name] = true end
+	end
+	return keep
+end
+
+function DH.ConvertHeals(quiet)
+	if InCombatLockdown() then return false end
+	if GetCursorInfo() then
+		if quiet then return false end
+		ClearCursor()
+	end
+	local done, full = 0, false
+	for _, h in ipairs(FindHeals()) do
+		local name = C_Spell.GetSpellName(h.spellID)
+		if name and notSecret(name) then
+			local idx = GetOrCreateHealMacro(name)
+			if not idx then full = true; break end
+			PickupMacro(idx)
+			PlaceAction(h.slot)
+			ClearCursor()
+			CDB.converted[h.slot] = h.spellID
+			done = done + 1
+		end
+	end
+	-- Delete DpadHeal heal macros no longer in use (keeps macro slots free).
+	local inUse = KeptMacroNames()
+	for slot = 1, MAX_SLOT do
+		if HasAction(slot) and GetActionInfo(slot) == "macro" then
+			local t = GetActionText(slot)
+			if t then inUse[t] = true end
+		end
+	end
+	for i = (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 30), 1, -1 do
+		local name = GetMacroInfo(i)
+		if name and name:sub(1, #MACRO_PREFIX) == MACRO_PREFIX and not inUse[name] then DeleteMacro(i) end
+	end
+	if not quiet and done == 0 then Print("No new heals found on your action bars.") end
+	if full then
+		Print("Your character macro slots are full, so some heals weren't switched to your pick. Free a few macro slots.")
+	end
+	return true
+end
+
+function DH.UndoHeals(quiet)
+	if not CanChange() then return false end
+	if GetCursorInfo() then ClearCursor() end
+	local restored = 0
+	for slot, spellID in pairs(CDB.converted) do
+		local kind = GetActionInfo(slot)
+		local name = kind == "macro" and GetActionText(slot)
+		if name and name:sub(1, #MACRO_PREFIX) == MACRO_PREFIX then
+			Pickup("spell", spellID)
+			PlaceAction(slot)
+			ClearCursor()
+			restored = restored + 1
+		end
+	end
+	wipe(CDB.converted)
+	-- A d-pad slot's "off" action that was a heal macro becomes the plain spell.
+	for tag, rec in pairs(CDB.dpad) do
+		local o = rec.orig
+		if o and o.kind == "macro" and o.name and o.name:sub(1, #MACRO_PREFIX) == MACRO_PREFIX then
+			local i = GetMacroIndexByName(o.name)
+			local sid = i and i > 0 and GetMacroSpell and GetMacroSpell(i)
+			if sid then rec.orig = { kind = "spell", id = sid } end
+			SetOffAttrs(tag, rec.orig)
+		end
+	end
+	for i = (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 30), 1, -1 do
+		local name = GetMacroInfo(i)
+		if name and name:sub(1, #MACRO_PREFIX) == MACRO_PREFIX then DeleteMacro(i) end
+	end
+	if not quiet then Print(restored .. " heal button(s) put back to normal spells.") end
+	return true
+end
+
+-- Automatic: when your bars change (a heal dragged from the spellbook, or
+-- a newly learned spell placed by the game), switch new heals, and keep the
+-- d-pad slots set up.
+local convertQueued, convertPending = false, false
+
+local function AutoOn()
+	return CDB and CDB.autoHeals and DB.mode == "focus" and DB.enabled
+end
+
+function DH.QueueConvert(delay)
+	if convertQueued then return end
+	convertQueued = true
+	C_Timer.After(delay or 0.3, function()
+		convertQueued = false
+		if not DB then return end
+		if InCombatLockdown() then convertPending = true; return end
+		if GetCursorInfo() then DH.QueueConvert(0.5); return end
+		convertPending = false
+		DH.SyncDpad()
+		if AutoOn() then DH.ConvertHeals(true) end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Hide the default focus frame.
+---------------------------------------------------------------------------
+local hiddenParent = CreateFrame("Frame")
+hiddenParent:Hide()
+
+local function ApplyFocusFrame()
+	if not FocusFrame then return end
+	FocusFrame:SetParent(DB.hideFocusFrame and hiddenParent or UIParent)
+end
+
+---------------------------------------------------------------------------
+-- On/off key: saved by DpadHeal and applied as a top-priority binding.
+---------------------------------------------------------------------------
+local keyOwner = CreateFrame("Frame")
+local appliedToggleKeys
+
+function DH.ApplyToggleKeyOverride()
+	if InCombatLockdown() or not DB then return end
+	local keys = { GetBindingKey(TOGGLE_CMD) }
+	if DB.toggleKey then table.insert(keys, 1, DB.toggleKey) end
+	local sig = table.concat(keys, ",")
+	if sig == appliedToggleKeys then return end
+	appliedToggleKeys = sig
+	ClearOverrideBindings(keyOwner)
+	for _, k in ipairs(keys) do
+		SetOverrideBindingClick(keyOwner, true, k, "DpadHealToggle", "LeftButton")
+	end
+end
+
+function DH.GetToggleKeyText()
+	local k = (DB and DB.toggleKey) or GetBindingKey(TOGGLE_CMD)
+	return k and GetBindingText(k) or "Not bound"
+end
+
+function DH.SetToggleKey(key)
+	if not CanChange() then return false end
+	local old = GetBindingKey(TOGGLE_CMD)
+	while old do
+		SetBinding(old)
+		old = GetBindingKey(TOGGLE_CMD)
+	end
+	DB.toggleKey = key
+	if key then
+		Print("On/off is now " .. GetBindingText(key) .. ".")
+	else
+		Print("On/off key cleared.")
+	end
+	SaveBindings(GetCurrentBindingSet())
+	DH.ApplyToggleKeyOverride()
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Reacting to on/off
+---------------------------------------------------------------------------
+local function ApplyPhase()
+	local phase = GetCVarBool("ActionButtonUseKeyDown") and true or false
+	btn:SetAttribute("pressphase", phase)
+	toggle:SetAttribute("pressphase", phase)
+end
+
+toggle:HookScript("OnAttributeChanged", function(_, name, value)
+	if name == "pendingon" then
+		if DH.ready and not DH.applyingPending then
+			if value then
+				UIErrorsFrame:AddMessage("DpadHeal on after combat", 1, 0.82, 0)
+			else
+				UIErrorsFrame:AddMessage("DpadHeal stays off", 0.7, 0.7, 0.7)
+			end
+		end
+		return
+	end
+	if name ~= "enabled" or not DB then return end
+	DB.enabled = value and true or false
+	DH.UpdateGlow()
+	if DH.ready then
+		UIErrorsFrame:AddMessage(DB.enabled and "DpadHeal on" or "DpadHeal off",
+			DB.enabled and 0.3 or 0.7, DB.enabled and 1 or 0.7, DB.enabled and 0.5 or 0.7)
+		-- Icons and heal macros follow on/off (after combat if in a fight).
+		DH.SyncMacroBodies()
+		DH.SyncDpad()
+		if DB.enabled then DH.QueueConvert() end
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Setup
+---------------------------------------------------------------------------
+local pendingInit = false
+
+local function Init()
+	if InCombatLockdown() then pendingInit = true; return end
+	pendingInit = false
+	ApplyPhase()
+	btn:SetAttribute("seltype", DB.mode)
+	ApplyFocusFrame()
+	toggle:SetAttribute("enabled", DB.enabled)
+	DH.ApplyToggleKeyOverride()
+	DH.UpdateGlow()
+	DH.SyncMacroBodies()
+	DH.ready = true
+	-- The gamepad bar finishes setting up a moment after login.
+	DH.SyncDpad()
+	C_Timer.After(2, function() if not DH.dpadFound or DH.dpadFound < 2 then DH.SyncDpad() end end)
+	C_Timer.After(6, function()
+		if (not DH.dpadFound or DH.dpadFound < 2) and DH.SyncDpad() == 0 then
+			Print("Couldn't find the gamepad bar's d-pad slots. Is the gamepad UI on?")
+		end
+	end)
+	DH.QueueConvert(2)
+end
+
+function DH.SetEnabled(v)
+	if InCombatLockdown() then
+		Print("Use your on/off key during combat (it can turn DpadHeal off any time, or on after the fight).")
+		return false
+	end
+	toggle:SetAttribute("enabled", v and true or false)
+	return true
+end
+
+function DH.NextMode()
+	if not CanChange() then return false end
+	DB.mode = (DB.mode == "target") and "focus" or "target"
+	btn:SetAttribute("seltype", DB.mode)
+	if DB.mode == "focus" then
+		if CDB.autoHeals then DH.ConvertHeals(true) end
+	else
+		DH.UndoHeals(true)
+	end
+	DH.SyncMacroBodies()
+	DH.UpdateGlow()
+	return true
+end
+
+function DH.NextKeyset()
+	if not CanChange() then return false end
+	DB.keyset = (DB.keyset % #KEYSETS) + 1
+	DH.SyncDpad()
+	return true
+end
+
+function DH.SetHideFocusFrame(v)
+	if not CanChange() then return false end
+	DB.hideFocusFrame = v and true or false
+	ApplyFocusFrame()
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Reset: put everything back the way it was before DpadHeal and turn it off.
+---------------------------------------------------------------------------
+function DH.Reset()
+	if InCombatLockdown() then
+		Print("Can't reset during combat; try again after the fight.")
+		return false
+	end
+	if GetCursorInfo() then ClearCursor() end
+	-- Heals back to normal spells first (this also turns a heal macro that a
+	-- d-pad slot held into the plain spell, so the slot gets the spell back).
+	DH.UndoHeals(true)
+	RestoreSlot("prev", true)
+	RestoreSlot("next", true)
+	wipe(CDB.dpad)
+	for _, name in pairs({ "DpadHeal Prev", "DpadHeal Next" }) do
+		local i = GetMacroIndexByName(name)
+		if i and i > 0 then DeleteMacro(i) end
+	end
+	toggle:SetAttribute("pendingon", false)
+	toggle:SetAttribute("type", nil)
+	toggle:SetAttribute("enabled", false)
+	DB.hideFocusFrame = false
+	ApplyFocusFrame()
+	Print("Everything DpadHeal changed has been put back, and it's now off. "
+		.. "Press your on/off key (or tick Enabled in /dph) to set it up again.")
+	return true
+end
+
+StaticPopupDialogs["DPADHEAL_RESET"] = {
+	text = "Reset DpadHeal?\n\nYour d-pad slots and heals go back to how they were before DpadHeal, "
+		.. "its macros are deleted, and it's turned off.",
+	button1 = "Reset",
+	button2 = "Cancel",
+	OnAccept = function() DH.Reset() end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+---------------------------------------------------------------------------
+-- Settings panel (Options > AddOns > DpadHeal)
+---------------------------------------------------------------------------
+local category
+
+local function BuildSettings()
+	local panel = CreateFrame("Frame")
+	panel:Hide()  -- the Settings window shows it; never leave it "visible" on its own
+	panel.name = "DpadHeal"
+
+	local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+	title:SetPoint("TOPLEFT", 16, -16)
+	title:SetText("DpadHeal")
+
+	local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+	sub:SetText("D-pad party selection for controller healing. Settings can't be changed in combat.")
+
+	local refreshers = {}
+	local y = -70
+
+	local function Check(label, tip, get, set)
+		local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+		cb:SetPoint("TOPLEFT", 16, y)
+		local t = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		t:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+		t:SetText(label)
+		if tip then
+			local d = cb:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+			d:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -2)
+			d:SetText(tip)
+		end
+		cb:SetScript("OnClick", function(s)
+			if not set(s:GetChecked()) then s:SetChecked(get()) end
+		end)
+		refreshers[#refreshers + 1] = function() cb:SetChecked(get()) end
+		y = y - 40
+	end
+
+	local function Cycler(label, tip, getText, onClick)
+		local l = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		l:SetPoint("TOPLEFT", 20, y - 6)
+		l:SetText(label)
+		local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+		b:SetSize(340, 24)
+		b:SetPoint("TOPLEFT", 120, y - 2)
+		b:SetScript("OnClick", function(s) onClick(); s:SetText(getText()) end)
+		refreshers[#refreshers + 1] = function() b:SetText(getText()) end
+		if tip then
+			local d = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+			d:SetPoint("TOPLEFT", l, "BOTTOMLEFT", 0, -10)
+			d:SetText(tip)
+		end
+		y = y - 56
+	end
+
+	Check("Enabled",
+		"When off, your d-pad slots do what they did before DpadHeal.",
+		function() return toggle:GetAttribute("enabled") and true or false end,
+		DH.SetEnabled)
+
+	-- On/off key capture
+	do
+		local l = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		l:SetPoint("TOPLEFT", 20, y - 6)
+		l:SetText("On/off key:")
+		local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+		b:SetSize(220, 24)
+		b:SetPoint("TOPLEFT", 120, y - 2)
+		local clear = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+		clear:SetSize(70, 24)
+		clear:SetPoint("LEFT", b, "RIGHT", 6, 0)
+		clear:SetText("Clear")
+
+		local IGNORE = {
+			LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true,
+			LMETA = true, RMETA = true, UNKNOWN = true,
+		}
+		-- Key handlers are attached ONLY while waiting for a press; attached at
+		-- other times they'd swallow Esc/Start.
+		local Capture
+		local function StopListening()
+			b.listening = false
+			b:SetScript("OnKeyDown", nil)
+			if b.HasScript and b:HasScript("OnGamePadButtonDown") then
+				b:SetScript("OnGamePadButtonDown", nil)
+			end
+			b:EnableKeyboard(false)
+			if b.SetPropagateKeyboardInput then b:SetPropagateKeyboardInput(true) end
+			if b.EnableGamePadButton then b:EnableGamePadButton(false) end
+			b:SetText(DH.GetToggleKeyText())
+		end
+		Capture = function(_, key)
+			if not b.listening then return end
+			if IGNORE[key] or key == GetCVar("GamePadEmulateShift") or key == GetCVar("GamePadEmulateCtrl")
+				or key == GetCVar("GamePadEmulateAlt") then
+				return
+			end
+			if key == "ESCAPE" then StopListening(); return end
+			local combo = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "")
+				.. (IsShiftKeyDown() and "SHIFT-" or "") .. key
+			StopListening()
+			DH.SetToggleKey(combo)
+			b:SetText(DH.GetToggleKeyText())
+		end
+		b:SetScript("OnClick", function()
+			if InCombatLockdown() then Print("Can't change keybinds in combat."); return end
+			b.listening = true
+			b:SetText("|cffffd100Press a key or button...|r")
+			b:SetScript("OnKeyDown", Capture)
+			b:EnableKeyboard(true)
+			if b.SetPropagateKeyboardInput then b:SetPropagateKeyboardInput(false) end
+			if b.HasScript and b:HasScript("OnGamePadButtonDown") then
+				b:SetScript("OnGamePadButtonDown", Capture)
+				if b.EnableGamePadButton then b:EnableGamePadButton(true) end
+			end
+		end)
+		StopListening()
+		b:SetScript("OnHide", StopListening)
+		clear:SetScript("OnClick", function()
+			DH.SetToggleKey(nil)
+			b:SetText(DH.GetToggleKeyText())
+		end)
+		refreshers[#refreshers + 1] = function() if not b.listening then b:SetText(DH.GetToggleKeyText()) end end
+		local d = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+		d:SetPoint("TOPLEFT", l, "BOTTOMLEFT", 0, -10)
+		d:SetText("Click, then press the key or controller button. Esc cancels. Works in combat.")
+		y = y - 56
+	end
+
+	Cycler("Selection:", nil,
+		function() return MODES[DB.mode] end,
+		DH.NextMode)
+
+	Cycler("Buttons:",
+		"Which d-pad slots on your gamepad bar pick the previous / next member.",
+		function() return (KEYSETS[DB.keyset] or KEYSETS[1]).label end,
+		DH.NextKeyset)
+
+	Check("Send heals to my pick automatically",
+		"Heals on your bars go to the member you pick; attacks still go to your target.",
+		function() return CDB.autoHeals end,
+		DH.SetAutoHeals)
+
+	Check("Hide the default focus frame",
+		"Your focus is your heal pick, so the focus frame is usually just clutter.",
+		function() return DB.hideFocusFrame end,
+		DH.SetHideFocusFrame)
+
+	local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+	reset:SetSize(200, 24)
+	reset:SetPoint("TOPLEFT", 16, y - 4)
+	reset:SetText("Reset DpadHeal...")
+	reset:SetScript("OnClick", function() StaticPopup_Show("DPADHEAL_RESET") end)
+	local resetTip = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+	resetTip:SetPoint("LEFT", reset, "RIGHT", 10, 0)
+	resetTip:SetText("Puts your bars back the way they were and turns DpadHeal off.")
+	y = y - 40
+
+	local help = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	help:SetPoint("TOPLEFT", 16, y - 10)
+	help:SetWidth(580)
+	help:SetJustifyH("LEFT")
+	help:SetText(
+		"DpadHeal puts a Prev/Next party action in your gamepad bar's d-pad slots. Trigger combos on the "
+		.. "d-pad are untouched. Whatever was in those slots runs while DpadHeal is off.\n\n"
+		.. "Slash commands: /dph (this page), /dph toggle, /dph reset, /dph debug")
+
+	panel:SetScript("OnShow", function()
+		for _, f in ipairs(refreshers) do f() end
+	end)
+
+	category = Settings.RegisterCanvasLayoutCategory(panel, "DpadHeal")
+	Settings.RegisterAddOnCategory(category)
+end
+
+---------------------------------------------------------------------------
+-- Debug window (selectable text)
+---------------------------------------------------------------------------
+local debugFrame
+
+local function Describe(o)
+	if not o then return "nothing recorded" end
+	if o.kind == "empty" then return "empty" end
+	return o.kind .. " " .. tostring(o.name or o.id) .. " (" .. tostring(OrigName(o)) .. ")"
+end
+
+function DH.ShowDebug()
+	local lines = { "DpadHeal debug" }
+	lines[#lines + 1] = "Enabled: " .. tostring(DB.enabled) .. "  Mode: " .. DB.mode
+		.. "  Buttons: " .. (KEYSETS[DB.keyset] or KEYSETS[1]).label
+	local ks = KEYSETS[DB.keyset] or KEYSETS[1]
+	for _, tag in ipairs({ "prev", "next" }) do
+		local key = ks[tag]
+		local slot, f = SlotForKey(key)
+		local rec = CDB.dpad[tag]
+		lines[#lines + 1] = string.format("%s (%s): bar button %s, slot %s, holds DpadHeal macro: %s",
+			tag, key, f and (f:GetName() or "?") or "not found", tostring(slot),
+			tostring(slot and IsOurs(slot, tag)))
+		lines[#lines + 1] = "    when off does: " .. Describe(rec and rec.orig)
+			.. " [type=" .. tostring(btn:GetAttribute("off" .. tag .. "type")) .. "]"
+		local mi = GetMacroIndexByName(CYCLE_MACRO[tag])
+		if mi and mi > 0 then
+			local _, _, body = GetMacroInfo(mi)
+			lines[#lines + 1] = "    macro: " .. (body or ""):gsub("\n", " | ")
+		end
+	end
+	lines[#lines + 1] = "Trigger settings: shift=" .. tostring(GetCVar("GamePadEmulateShift")) .. " ctrl="
+		.. tostring(GetCVar("GamePadEmulateCtrl")) .. " alt=" .. tostring(GetCVar("GamePadEmulateAlt"))
+	do
+		local names = {}
+		for _, f in ipairs(unitFrames) do
+			names[#names + 1] = (f:GetName() or "unnamed") .. "=" .. tostring(FrameUnit(f))
+		end
+		lines[#lines + 1] = string.format("Party frames found: %d (highlighting %d): %s", #unitFrames,
+			DH.glowReport or 0, table.concat(names, ", "):sub(1, 600))
+	end
+	lines[#lines + 1] = "On/off key: " .. DH.GetToggleKeyText()
+	lines[#lines + 1] = "Act on key down: " .. tostring(GetCVarBool("ActionButtonUseKeyDown"))
+
+	if not debugFrame then
+		debugFrame = CreateFrame("Frame", "DpadHealDebug", UIParent, "BackdropTemplate")
+		debugFrame:SetSize(600, 260)
+		debugFrame:SetPoint("CENTER")
+		debugFrame:SetFrameStrata("DIALOG")
+		debugFrame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+		debugFrame:SetBackdropColor(0, 0, 0, 0.9)
+		debugFrame:SetBackdropBorderColor(0.2, 1, 0.2, 1)
+		local close = CreateFrame("Button", nil, debugFrame, "UIPanelCloseButton")
+		close:SetPoint("TOPRIGHT")
+		local sf = CreateFrame("ScrollFrame", nil, debugFrame, "UIPanelScrollFrameTemplate")
+		sf:SetPoint("TOPLEFT", 10, -28)
+		sf:SetPoint("BOTTOMRIGHT", -30, 10)
+		local eb = CreateFrame("EditBox", nil, sf)
+		eb:SetMultiLine(true)
+		eb:SetFontObject(ChatFontNormal)
+		eb:SetWidth(550)
+		eb:SetAutoFocus(false)
+		eb:SetScript("OnEscapePressed", function() debugFrame:Hide() end)
+		debugFrame:SetScript("OnHide", function() eb:ClearFocus() end)
+		sf:SetScrollChild(eb)
+		debugFrame.eb = eb
+		local t = debugFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		t:SetPoint("TOPLEFT", 10, -8)
+		t:SetText("DpadHeal debug (click text, Ctrl+A, Ctrl+C)")
+	end
+	debugFrame.eb:SetText(table.concat(lines, "\n"))
+	debugFrame:Show()
+	debugFrame.eb:SetFocus()
+	debugFrame.eb:HighlightText()
+end
+
+---------------------------------------------------------------------------
+-- Slash commands
+---------------------------------------------------------------------------
+SLASH_DPADHEAL1 = "/dpadheal"
+SLASH_DPADHEAL2 = "/dph"
+SlashCmdList.DPADHEAL = function(msg)
+	msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+	if msg == "toggle" then
+		DH.SetEnabled(not toggle:GetAttribute("enabled"))
+	elseif msg == "reset" then
+		StaticPopup_Show("DPADHEAL_RESET")
+	elseif msg == "debug" then
+		DH.ShowDebug()
+	elseif category then
+		Settings.OpenToCategory(category:GetID())
+	end
+end
+
+-- Minimap addon menu entry (see the .toc): opens the settings page.
+function DpadHeal_OnAddonCompartmentClick()
+	if category then Settings.OpenToCategory(category:GetID()) end
+end
+
+function DpadHeal_OnAddonCompartmentEnter(_, menuButton)
+	GameTooltip:SetOwner(menuButton, "ANCHOR_LEFT")
+	GameTooltip:SetText("DpadHeal")
+	GameTooltip:AddLine(DB and DB.enabled and "|cff33ff33On|r" or "|cff999999Off|r", 1, 1, 1)
+	GameTooltip:AddLine("Click to open settings.", 0.8, 0.8, 0.8)
+	GameTooltip:Show()
+end
+
+function DpadHeal_OnAddonCompartmentLeave()
+	GameTooltip:Hide()
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+local ev = CreateFrame("Frame")
+for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_REGEN_ENABLED", "CVAR_UPDATE",
+	"PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD",
+	"UPDATE_BINDINGS", "ACTIONBAR_SLOT_CHANGED" }) do
+	ev:RegisterEvent(e)
+end
+
+ev:SetScript("OnEvent", function(_, event, arg1)
+	if event == "ADDON_LOADED" then
+		if arg1 ~= ADDON then return end
+		DpadHealDB = DpadHealDB or {}
+		DB = DpadHealDB
+		for k, v in pairs(DEFAULTS) do
+			if DB[k] == nil then DB[k] = v end
+		end
+		DpadHealCharDB = DpadHealCharDB or {}
+		CDB = DpadHealCharDB
+		for k, v in pairs(CHAR_DEFAULTS) do
+			if CDB[k] == nil then CDB[k] = (type(v) == "table") and {} or v end
+		end
+		if (DB.version or 0) < DB_VERSION then
+			-- Pre-release test builds changed the trigger settings; put them back.
+			if DB.emuSaved then
+				for cv, v in pairs(DB.emuSaved) do pcall(SetCVar, cv, v) end
+				DB.emuSaved = nil
+			end
+			DB.showButton, DB.locked, DB.point, DB.showDpadIcons = nil, nil, nil, nil
+			DB.version = DB_VERSION
+		end
+		if DB.mode ~= "target" and DB.mode ~= "focus" then DB.mode = "focus" end
+		if DB.toggleKey == "PADSOCIAL" then DB.toggleKey = nil end
+		DB.healMethod = nil  -- setting from a pre-release test build
+		BuildSettings()
+	elseif event == "PLAYER_LOGIN" then
+		Init()
+	elseif event == "PLAYER_LOGOUT" then
+		-- Leave the d-pad slots as they were, so disabling the addon is clean.
+		-- They're set up again on the next login.
+		if DB and not InCombatLockdown() then
+			RestoreSlot("prev")
+			RestoreSlot("next")
+		end
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		if pendingInit then Init() end
+		-- "On" was pressed during the fight: switch on now.
+		if toggle:GetAttribute("pendingon") and not InCombatLockdown() then
+			DH.applyingPending = true
+			toggle:SetAttribute("pendingon", false)
+			DH.applyingPending = false
+			toggle:SetAttribute("type", nil)
+			toggle:SetAttribute("enabled", true)
+		end
+		if convertPending or dpadPending then DH.QueueConvert() end
+		if syncPending then DH.SyncMacroBodies() end
+	elseif event == "CVAR_UPDATE" then
+		if not InCombatLockdown() and DB then
+			ApplyPhase()
+			if DH.ready then DH.SyncDpad() end
+		end
+	elseif event == "UPDATE_BINDINGS" then
+		if DB then DH.ApplyToggleKeyOverride() end
+	elseif event == "ACTIONBAR_SLOT_CHANGED" then
+		if DH.ready then DH.QueueConvert() end
+	elseif DB then
+		if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
+			-- Frame addons rebuild their frames a moment after the group changes.
+			DH.RescanFrames()
+			C_Timer.After(0.5, DH.RescanFrames)
+			C_Timer.After(2, DH.RescanFrames)
+		else
+			DH.UpdateGlow()
+			C_Timer.After(0, DH.UpdateGlow)
+		end
+	end
+end)

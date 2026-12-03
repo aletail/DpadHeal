@@ -8,7 +8,8 @@ DpadHeal adds to the game's own UI instead of replacing it. It uses your existin
 
 ## Features
 
-- **D-pad party selection:** Up and Down move your heal pick through you and your party (or your raid). During combat, dead members are skipped. Out of combat you can still pick them, so you can resurrect them.
+- **D-pad party selection:** Up and Down move your heal pick through you and your party. During combat, dead members are skipped. Out of combat you can still pick them, so you can resurrect them.
+- **Raid mode** (automatic in a raid): Up/Down move between groups (Tanks first, then Group 1 to 8). **Right** goes into a group, where Up/Down move between its members, and **Left** goes back out. Each group remembers who you last picked in it, and you start in your own group.
 - **Heals go to your pick automatically:** heals on your bars are sent to the member you picked. If you have no friendly pick, they go to your target as usual. Attacks always go to your target.
 - **Highlight on your party frames:** your pick gets a soft green highlight, a pulsing glow and a pointer. This works on the default party and raid frames and on frame addons such as Cell, Grid2, VuhDo and ElvUI.
 - **On/off key:** bind any key or controller button (for example a stick click). You can turn DpadHeal **off** any time. If you turn it **on** during combat, it switches on once the fight ends.
@@ -18,7 +19,7 @@ DpadHeal adds to the game's own UI instead of replacing it. It uses your existin
 
 DpadHeal makes two changes to your action bars. Both can be undone in one step.
 
-1. **Your d-pad Up and Down slots** on the gamepad bar get a small *Prev / Next party member* action with arrow icons. Whatever was in those slots before is remembered. While DpadHeal is off, the slots do that original action again.
+1. **Your d-pad Up and Down slots** (plus Left and Right while you're in a raid) on the gamepad bar get small DpadHeal actions with arrow icons. Whatever was in those slots before is remembered. While DpadHeal is off, the slots do that original action again.
 2. **Your healing spells** are replaced by small macros named `DH:<spell>` that cast `[@focus,help,nodead][]`. They keep the same icon and tooltip, and they're how heals reach your pick. Only spells on DpadHeal's list of known healing spells are swapped: heals, heals over time, shields, cleanses and a few helpful spells cast on others. Totems, self-buffs and other spells are never touched. Spells that can both heal and damage, such as Holy Shock and Penance, are left alone. Choose which spells are swapped under **Options → AddOns → DpadHeal → Healing spells**: tick or untick spells, or add one by name. The commands `/dph heals` and `/dph heal add|remove <spell>` do the same from chat.
 
 **To undo everything,** type `/dph reset` or click **Reset DpadHeal...** in the settings. Your d-pad slots and heals go back to how they were, DpadHeal's macros are deleted, and DpadHeal is turned off. The d-pad slots are also put back when you log out, so disabling the addon leaves your bars as they were.
@@ -57,7 +58,7 @@ DpadHeal uses your **focus** as the heal pick, so it isn't a good fit if you als
 - Built for WoW Forever's **gamepad UI**. It finds the d-pad slots on that bar, so it won't set up the d-pad without it.
 - Addons can't change your bars during combat. Icons may only update after a fight, and new heals you add are switched after combat.
 - Offline party members can't be skipped. The game doesn't let secure addon code check that.
-- In a raid, Up and Down go through all raid members in order. A smarter raid order (your group only, or tanks first) is planned.
+- In a raid, DpadHeal also uses your d-pad Left and Right slots, and gives them back when you leave the raid. Tanks are found from the raid's Main Tank assignments or players' tank role. Changes to the raid during a fight are picked up when it ends.
 
 ## Reporting bugs
 

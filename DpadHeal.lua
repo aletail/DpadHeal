@@ -13,9 +13,10 @@ local DH = {}
 _G.DpadHeal = DH
 
 local KEYSETS = {
-	{ prev = "PADDUP",   next = "PADDDOWN",  label = "D-pad Up / Down" },
-	{ prev = "PADDDOWN", next = "PADDUP",    label = "D-pad Down / Up (reversed)" },
-	{ prev = "PADDLEFT", next = "PADDRIGHT", label = "D-pad Left / Right" },
+	-- in/out: raids only. "In" enters the current group, "Out" goes back to the groups.
+	{ prev = "PADDUP",   next = "PADDDOWN",  ["in"] = "PADDRIGHT", out = "PADDLEFT", label = "D-pad Up / Down" },
+	{ prev = "PADDDOWN", next = "PADDUP",    ["in"] = "PADDRIGHT", out = "PADDLEFT", label = "D-pad Down / Up (reversed)" },
+	{ prev = "PADDLEFT", next = "PADDRIGHT", ["in"] = "PADDUP",    out = "PADDDOWN", label = "D-pad Left / Right" },
 }
 
 local MODES = {
@@ -117,7 +118,7 @@ btn:WrapScript(btn, "OnClick", [[
 	if down ~= nil and down ~= self:GetAttribute("pressphase") then
 		return false
 	end
-	local tag = (button == "Up") and "prev" or "next"
+	local tag = (button == "Up") and "prev" or (button == "In") and "in" or (button == "Out") and "out" or "next"
 
 	local tog = self:GetFrameRef("toggle")
 	if not (tog and tog:GetAttribute("enabled")) then
@@ -131,10 +132,57 @@ btn:WrapScript(btn, "OnClick", [[
 	end
 
 	self:SetAttribute("type", self:GetAttribute("seltype"))
+	local skipDead = PlayerInCombat()
+
+	-- RAID MODE. Groups (Tanks, Group 1-8) are worked out out of combat and
+	-- stored as attributes: "go<k>" = the k-th group shown, "g<g>n" = its size,
+	-- "g<g>m<i>" = its i-th member. Up/Down move between groups ("group" level)
+	-- or between members ("member" level); In/Out switch level.
+	local gon = self:GetAttribute("gon") or 0
+	if UnitExists("raid1") and gon > 0 then
+		local level = self:GetAttribute("level") or "group"
+		local gpos = self:GetAttribute("gpos") or 1
+		if gpos > gon then gpos = 1 end
+		local step = (tag == "prev") and -1 or 1
+		if tag == "in" then
+			level = "member"
+		elseif tag == "out" then
+			level = "group"
+		elseif level == "group" then
+			gpos = gpos + step
+			if gpos < 1 then gpos = gon elseif gpos > gon then gpos = 1 end
+		end
+		local g = self:GetAttribute("go" .. gpos)
+		if g == nil then return false end
+		local n = self:GetAttribute("g" .. g .. "n") or 0
+		if n == 0 then return false end
+		local m = self:GetAttribute("mpos" .. g) or 1
+		if m > n then m = 1 end
+		local moveMember = (level == "member" and (tag == "prev" or tag == "next"))
+		-- Find the member to pick: the next one along (inside a group), or the
+		-- remembered one; in combat, skip anyone dead.
+		local tries = 0
+		while tries < n do
+			if moveMember or tries > 0 then
+				m = m + step
+				if m < 1 then m = n elseif m > n then m = 1 end
+			end
+			local u = self:GetAttribute("g" .. g .. "m" .. m)
+			if u and UnitExists(u) and not (skipDead and (UnitIsDead(u) or UnitIsGhost(u))) then break end
+			tries = tries + 1
+		end
+		local u = self:GetAttribute("g" .. g .. "m" .. m)
+		if not (u and UnitExists(u)) then return false end
+		self:SetAttribute("mpos" .. g, m)
+		self:SetAttribute("gpos", gpos)
+		self:SetAttribute("level", level)
+		self:SetAttribute("unit", u)
+		return
+	end
+	if tag == "in" or tag == "out" then return false end
 
 	-- In combat, skip dead members (out of combat they stay pickable, so you
 	-- can select someone to resurrect).
-	local skipDead = PlayerInCombat()
 	local list = newtable()
 	local n = 0
 	if UnitExists("raid1") then
@@ -339,6 +387,12 @@ local function Matches(sel)
 	return hits
 end
 
+-- Frames currently showing a unit (used for the raid group outline).
+function DH.FramesForUnit(u)
+	if #unitFrames == 0 then ScanUnitFrames() end
+	return Matches(u)
+end
+
 function DH.UpdateGlow()
 	for _, g in ipairs(glows) do g:Hide() end
 	local sel = DB and DB.mode or "focus"
@@ -359,6 +413,7 @@ function DH.UpdateGlow()
 		g:Show()
 	end
 	DH.glowReport = #hits
+	if DH.UpdateGroupOutline then DH.UpdateGroupOutline() end
 end
 
 if CompactUnitFrame_SetUnit then
@@ -432,7 +487,9 @@ end
 -- The d-pad slot macros. Each holds "/click DpadHealButton Up|Down". While
 -- on, the icon is an arrow; while off, it shows what the slot held before.
 ---------------------------------------------------------------------------
-local CYCLE_MACRO = { prev = "DpadHeal Prev", next = "DpadHeal Next" }
+local CYCLE_MACRO = { prev = "DpadHeal Prev", next = "DpadHeal Next", ["in"] = "DpadHeal In", out = "DpadHeal Out" }
+local CYCLE_BUTTON = { prev = "Up", next = "Down", ["in"] = "In", out = "Out" }
+local OUR_MACROS = { ["DpadHeal Prev"] = true, ["DpadHeal Next"] = true, ["DpadHeal In"] = true, ["DpadHeal Out"] = true }
 local ARROWS = {
 	PADDUP = "Misc_ArrowLUp", PADDDOWN = "Misc_ArrowDown",
 	PADDLEFT = "Misc_ArrowLeft", PADDRIGHT = "Misc_ArrowRight",
@@ -457,7 +514,7 @@ local function ReadSlot(slot)
 	if kind == "spell" then return { kind = "spell", id = id } end
 	if kind == "macro" then
 		local name = GetActionText(slot)
-		if name == "DpadHeal Prev" or name == "DpadHeal Next" then return { kind = "empty" } end
+		if OUR_MACROS[name] then return { kind = "empty" } end
 		return { kind = "macro", name = name }
 	end
 	if kind == "item" then return { kind = "item", id = id } end
@@ -482,7 +539,7 @@ end
 
 local function CycleMacroBody(tag, orig)
 	local phase = GetCVarBool("ActionButtonUseKeyDown") and " true" or ""
-	local click = "/click DpadHealButton " .. (tag == "prev" and "Up" or "Down") .. phase
+	local click = "/click DpadHealButton " .. CYCLE_BUTTON[tag] .. phase
 	if not DB.enabled and orig and orig.kind ~= "empty" then
 		local n = OrigName(orig)
 		if n then return "#showtooltip " .. n .. "\n" .. click end
@@ -548,19 +605,25 @@ function DH.SyncDpad()
 	if GetCursorInfo() then C_Timer.After(0.5, DH.SyncDpad); return end
 	dpadPending = false
 	local ks = KEYSETS[DB.keyset] or KEYSETS[1]
-	local slots = { prev = SlotForKey(ks.prev), next = SlotForKey(ks.next) }
-	-- Buttons setting changed: give both old slots back first.
-	for _, tag in ipairs({ "prev", "next" }) do
+	-- In a raid DpadHeal also uses the In/Out slots; outside one it gives them back.
+	local tags = IsInRaid() and { "prev", "next", "in", "out" } or { "prev", "next" }
+	if not IsInRaid() then
+		RestoreSlot("in", true)
+		RestoreSlot("out", true)
+	end
+	local slots = {}
+	for _, tag in ipairs(tags) do slots[tag] = SlotForKey(ks[tag]) end
+	-- Buttons setting changed: give the old slots back first.
+	for _, tag in ipairs(tags) do
 		local rec = CDB.dpad[tag]
 		if rec and rec.slot and slots[tag] and rec.slot ~= slots[tag] then
-			RestoreSlot("prev", true)
-			RestoreSlot("next", true)
+			for _, t in ipairs({ "prev", "next", "in", "out" }) do RestoreSlot(t, true) end
 			wipe(lastIcon)
 			break
 		end
 	end
 	local found = 0
-	for _, tag in ipairs({ "prev", "next" }) do
+	for _, tag in ipairs(tags) do
 		local key = ks[tag]
 		local slot = slots[tag]
 		local rec = CDB.dpad[tag]
@@ -606,6 +669,132 @@ function DH.SyncDpad()
 	DH.dpadFound = found
 	return found
 end
+
+---------------------------------------------------------------------------
+-- Raid groups. Worked out out of combat (the game doesn't let secure code
+-- read raid groups) and handed to the party button as attributes. Changes
+-- to the raid during a fight are picked up when it ends.
+---------------------------------------------------------------------------
+local rosterGroups, rosterOrder = {}, {}
+local rosterPending = false
+local GROUP_ATTR_MAX = 40
+
+local function GroupLabel(g)
+	return g == 0 and "Tanks" or ("Group " .. tostring(g))
+end
+
+function DH.UpdateRaidRoster()
+	if not DB then return end
+	if InCombatLockdown() then rosterPending = true; return end
+	rosterPending = false
+	-- Clear the old layout.
+	for g = 0, 8 do
+		for m = 1, (btn:GetAttribute("g" .. g .. "n") or 0) do btn:SetAttribute("g" .. g .. "m" .. m, nil) end
+		btn:SetAttribute("g" .. g .. "n", nil)
+	end
+	for k = 1, 9 do btn:SetAttribute("go" .. k, nil) end
+	wipe(rosterGroups); wipe(rosterOrder)
+	if not IsInRaid() then
+		btn:SetAttribute("gon", 0)
+		btn:SetAttribute("gpos", nil)
+		btn:SetAttribute("level", nil)
+		DH.firstRaidLayout = nil
+		return
+	end
+	local myGroup
+	local tanks = {}
+	for i = 1, math.min(GetNumGroupMembers(), GROUP_ATTR_MAX) do
+		local u = "raid" .. i
+		local _, _, subgroup, _, _, _, _, _, _, role = GetRaidRosterInfo(i)
+		if type(subgroup) == "number" and notSecret(subgroup) then
+			rosterGroups[subgroup] = rosterGroups[subgroup] or {}
+			table.insert(rosterGroups[subgroup], u)
+			if UnitIsUnit(u, "player") then myGroup = subgroup end
+		end
+		local assigned = UnitGroupRolesAssigned and UnitGroupRolesAssigned(u)
+		if (notSecret(role) and role == "MAINTANK") or (notSecret(assigned) and assigned == "TANK") then
+			table.insert(tanks, u)
+		end
+	end
+	if #tanks > 0 then rosterGroups[0] = tanks; rosterOrder[1] = 0 end
+	for g = 1, 8 do
+		if rosterGroups[g] and #rosterGroups[g] > 0 then rosterOrder[#rosterOrder + 1] = g end
+	end
+	for _, g in ipairs(rosterOrder) do
+		btn:SetAttribute("g" .. g .. "n", #rosterGroups[g])
+		for m, u in ipairs(rosterGroups[g]) do btn:SetAttribute("g" .. g .. "m" .. m, u) end
+	end
+	for k, g in ipairs(rosterOrder) do btn:SetAttribute("go" .. k, g) end
+	btn:SetAttribute("gon", #rosterOrder)
+	-- First layout in this raid: start at your own group, choosing groups.
+	if not DH.firstRaidLayout then
+		DH.firstRaidLayout = true
+		btn:SetAttribute("level", "group")
+		for k, g in ipairs(rosterOrder) do
+			if g == myGroup then btn:SetAttribute("gpos", k) end
+		end
+	end
+end
+
+-- Faint outline round the current group's frames while choosing groups.
+local outlines = {}
+local function NewOutline()
+	local o = CreateFrame("Frame", nil, UIParent)
+	o:EnableMouse(false)
+	o:Hide()
+	local function Line(p1, p2, w, h)
+		local t = o:CreateTexture(nil, "OVERLAY")
+		t:SetColorTexture(HL.r, HL.g, HL.b, 0.55)
+		t:SetPoint(p1); t:SetPoint(p2)
+		if w then t:SetWidth(w) end
+		if h then t:SetHeight(h) end
+	end
+	Line("TOPLEFT", "TOPRIGHT", nil, 1)
+	Line("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
+	Line("TOPLEFT", "BOTTOMLEFT", 1, nil)
+	Line("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
+	return o
+end
+
+function DH.UpdateGroupOutline()
+	for _, o in ipairs(outlines) do o:Hide() end
+	if not (DB and DB.enabled and IsInRaid()) then return end
+	if (btn:GetAttribute("level") or "group") ~= "group" then return end
+	local g = btn:GetAttribute("go" .. (btn:GetAttribute("gpos") or 1))
+	local members = g and rosterGroups[g]
+	if not members then return end
+	local i = 0
+	for _, u in ipairs(members) do
+		for _, f in ipairs(DH.FramesForUnit(u)) do
+			i = i + 1
+			local o = outlines[i] or NewOutline()
+			outlines[i] = o
+			o:ClearAllPoints()
+			o:SetPoint("TOPLEFT", f, "TOPLEFT", -2, 2)
+			o:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 2, -2)
+			o:SetFrameStrata(f:GetFrameStrata())
+			o:SetFrameLevel(f:GetFrameLevel() + 9)
+			o:Show()
+		end
+	end
+end
+
+-- Short message when you move between groups or in/out of one.
+local lastLevel, lastGroup
+btn:HookScript("OnAttributeChanged", function(_, name)
+	if name ~= "unit" or not DH.ready or not IsInRaid() then return end
+	local level = btn:GetAttribute("level") or "group"
+	local g = btn:GetAttribute("go" .. (btn:GetAttribute("gpos") or 1))
+	if g == nil then return end
+	if level ~= lastLevel or g ~= lastGroup then
+		local text = (level == "member") and ("Inside " .. GroupLabel(g)) or GroupLabel(g)
+		UIErrorsFrame:AddMessage(text, HL.r, HL.g, HL.b)
+	end
+	lastLevel, lastGroup = level, g
+	C_Timer.After(0, DH.UpdateGroupOutline)
+end)
+
+function DH.RosterPending() return rosterPending end
 
 ---------------------------------------------------------------------------
 -- Focus heals: heals on your bars become small macros that cast on your
@@ -981,10 +1170,9 @@ function DH.Reset()
 	-- Heals back to normal spells first (this also turns a heal macro that a
 	-- d-pad slot held into the plain spell, so the slot gets the spell back).
 	DH.UndoHeals(true)
-	RestoreSlot("prev", true)
-	RestoreSlot("next", true)
+	for _, t in ipairs({ "prev", "next", "in", "out" }) do RestoreSlot(t, true) end
 	wipe(CDB.dpad)
-	for _, name in pairs({ "DpadHeal Prev", "DpadHeal Next" }) do
+	for name in pairs(OUR_MACROS) do
 		local i = GetMacroIndexByName(name)
 		if i and i > 0 then DeleteMacro(i) end
 	end
@@ -1202,7 +1390,7 @@ function DH.ShowDebug()
 	lines[#lines + 1] = "Enabled: " .. tostring(DB.enabled) .. "  Mode: " .. DB.mode
 		.. "  Buttons: " .. (KEYSETS[DB.keyset] or KEYSETS[1]).label
 	local ks = KEYSETS[DB.keyset] or KEYSETS[1]
-	for _, tag in ipairs({ "prev", "next" }) do
+	for _, tag in ipairs(IsInRaid() and { "prev", "next", "in", "out" } or { "prev", "next" }) do
 		local key = ks[tag]
 		local slot, f = SlotForKey(key)
 		local rec = CDB.dpad[tag]
@@ -1216,6 +1404,15 @@ function DH.ShowDebug()
 			local _, _, body = GetMacroInfo(mi)
 			lines[#lines + 1] = "    macro: " .. (body or ""):gsub("\n", " | ")
 		end
+	end
+	if IsInRaid() then
+		local parts = {}
+		for k = 1, (btn:GetAttribute("gon") or 0) do
+			local g = btn:GetAttribute("go" .. k)
+			parts[#parts + 1] = string.format("%s(%d)", GroupLabel(g), btn:GetAttribute("g" .. g .. "n") or 0)
+		end
+		lines[#lines + 1] = "Raid: " .. table.concat(parts, " ") .. " | level: " .. tostring(btn:GetAttribute("level"))
+			.. " | current: " .. tostring(btn:GetAttribute("gpos"))
 	end
 	lines[#lines + 1] = "Trigger settings: shift=" .. tostring(GetCVar("GamePadEmulateShift")) .. " ctrl="
 		.. tostring(GetCVar("GamePadEmulateCtrl")) .. " alt=" .. tostring(GetCVar("GamePadEmulateAlt"))
@@ -1562,8 +1759,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		-- Leave the d-pad slots as they were, so disabling the addon is clean.
 		-- They're set up again on the next login.
 		if DB and not InCombatLockdown() then
-			RestoreSlot("prev")
-			RestoreSlot("next")
+			for _, t in ipairs({ "prev", "next", "in", "out" }) do RestoreSlot(t) end
 		end
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		if pendingInit then Init() end
@@ -1577,6 +1773,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		end
 		if convertPending or dpadPending then DH.QueueConvert() end
 		if syncPending then DH.SyncMacroBodies() end
+		if DH.RosterPending() then DH.UpdateRaidRoster() end
 	elseif event == "CVAR_UPDATE" then
 		if not InCombatLockdown() and DB then
 			ApplyPhase()
@@ -1588,6 +1785,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		if DH.ready then DH.QueueConvert() end
 	elseif DB then
 		if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
+			DH.UpdateRaidRoster()
+			if DH.ready then DH.QueueConvert() end  -- raid joined/left: set up or give back Left/Right
 			-- Frame addons rebuild their frames a moment after the group changes.
 			DH.RescanFrames()
 			C_Timer.After(0.5, DH.RescanFrames)

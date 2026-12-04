@@ -219,8 +219,13 @@ btn:WrapScript(btn, "OnClick", [[
 	self:SetAttribute("unit", list[idx])
 ]])
 
+-- Shown on screen? Some frames (nameplates, protected ones) answer with a
+-- "secret" value; testing that is blocked (and logged), so those count as
+-- not visible.
 local function Visible(f)
-	return f and f.IsVisible and f:IsVisible()
+	if not (f and f.IsVisible) then return false end
+	local v = f:IsVisible()
+	return notSecret(v) and v and true or false
 end
 
 ---------------------------------------------------------------------------
@@ -336,8 +341,13 @@ local lastScan = 0
 local function IsAuraThing(f)
 	local depth = 0
 	while f and depth < 4 do
-		if f.GetAttribute and (f:GetAttribute("filter") or f:GetAttribute("index")) then return true end
+		if f.GetAttribute then
+			local filter, index = f:GetAttribute("filter"), f:GetAttribute("index")
+			if not (notSecret(filter) and notSecret(index)) then return true end  -- can't tell: skip it
+			if filter or index then return true end
+		end
 		local name = f.GetName and f:GetName()
+		if not notSecret(name) then return true end
 		if name and (name:find("Buff") or name:find("Debuff") or name:find("Aura")) then return true end
 		f = f.GetParent and f:GetParent()
 		depth = depth + 1
@@ -353,13 +363,16 @@ local function ScanUnitFrames()
 		pcall(function()
 			-- Unit frames are buttons at least party-frame sized (not icons,
 			-- not the containers that hold them).
+			-- Every value is checked for "secret" before it's tested: testing a
+			-- secret value is blocked and floods the taint log.
+			if f == btn or f == toggle then return end
 			local t = f:GetObjectType()
-			if f ~= btn and f ~= toggle and (t == "Button" or t == "CheckButton")
-				and f:IsVisible() and FrameUnit(f) then
-				local w, h = f:GetSize()
-				if w and h and w >= 40 and w <= 400 and h >= 16 and h <= 200 and not IsAuraThing(f) then
-					unitFrames[#unitFrames + 1] = f
-				end
+			if not notSecret(t) or (t ~= "Button" and t ~= "CheckButton") then return end
+			if not Visible(f) or not FrameUnit(f) then return end
+			local w, h = f:GetSize()
+			if not (notSecret(w) and notSecret(h)) then return end
+			if w and h and w >= 40 and w <= 400 and h >= 16 and h <= 200 and not IsAuraThing(f) then
+				unitFrames[#unitFrames + 1] = f
 			end
 		end)
 		f = EnumerateFrames(f)

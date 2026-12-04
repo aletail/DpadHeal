@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-03)
 
 - New: **raid mode**, on automatically in a raid. D-pad Up/Down move between groups (Tanks first, then Group 1 to 8), picking the person you last picked in each. D-pad **Right** goes into the group, where Up/Down move between its members, and **Left** goes back out to the groups. You start in your own group. Dead players are skipped during combat. The current group gets a faint outline, and a short message ("Tanks", "Group 3", "Inside Group 3") confirms each move. In a raid, DpadHeal also uses the d-pad Left and Right slots and gives them back when you leave.
 - New: buffs you cast on others go to your pick too, so you can buff a raid member by member: Power Word: Fortitude, Prayer of Fortitude, Divine Spirit, Shadow Protection, Levitate, Mark of the Wild, Thorns, the Paladin Blessings, Arcane Intellect, Amplify / Dampen Magic, Water Walking, Water Breathing and Unending Breath.

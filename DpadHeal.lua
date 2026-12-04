@@ -816,8 +816,8 @@ function DH.RosterPending() return rosterPending end
 local MAX_SLOT = 200
 local MACRO_PREFIX = "DH:"
 
--- Healing spells DpadHeal sends to your pick: heals, heals over time,
--- shields, cleanses and a few helpful spells cast on others. Listed by spell
+-- Spells DpadHeal sends to your pick: heals, heals over time, shields,
+-- cleanses, buffs you cast on others, and a few other helpful spells. Listed by spell
 -- ID (rank 1); every rank counts, matched by name in the game's language.
 -- Not listed = stays a normal spell (totems, self-buffs, utility). Spells
 -- that also hit enemies (Holy Shock, Penance) are left out on purpose.
@@ -831,6 +831,13 @@ local HEAL_SPELL_IDS = {
 	5185, 8936, 774, 18562, 33763, 2782, 2893, 8946, 29166,
 	-- Paladin
 	635, 19750, 633, 1022, 1044, 6940, 4987, 1152,
+	-- Buffs you cast on others (raid buffing goes to your pick too)
+	1243, 21562, 14752, 976, 1706,                  -- Priest: Power Word: Fortitude, Prayer of Fortitude, Divine Spirit, Shadow Protection, Levitate
+	1126, 467,                                      -- Druid: Mark of the Wild, Thorns
+	19740, 19742, 20217, 1038, 19977, 20911,        -- Paladin: Blessings of Might, Wisdom, Kings, Salvation, Light, Sanctuary
+	1459, 1008, 604,                                -- Mage: Arcane Intellect, Amplify Magic, Dampen Magic
+	546, 131,                                       -- Shaman: Water Walking, Water Breathing
+	5697,                                           -- Warlock: Unending Breath
 }
 
 local healNames

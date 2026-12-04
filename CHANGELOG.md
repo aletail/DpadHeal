@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: short stutters, mostly in battlegrounds. Changing target (including the automatic target change when you cast at an enemy) no longer makes DpadHeal look through every frame in the UI. Bursts of group changes are handled once, a moment after they settle. Action bar checks only run when a slot's contents actually change. The full frame search runs far less often.
+- `/dph debug` now shows how often DpadHeal's background jobs ran and how long they took.
+
 ## 1.1.0 (2026-12-03)
 
 - New: **raid mode**, on automatically in a raid. D-pad Up/Down move between groups (Tanks first, then Group 1 to 8), picking the person you last picked in each. D-pad **Right** goes into the group, where Up/Down move between its members, and **Left** goes back out to the groups. You start in your own group. Dead players are skipped during combat. The current group gets a faint outline, and a short message ("Tanks", "Group 3", "Inside Group 3") confirms each move. In a raid, DpadHeal also uses the d-pad Left and Right slots and gives them back when you leave.

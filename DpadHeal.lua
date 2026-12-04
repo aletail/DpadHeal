@@ -54,6 +54,22 @@ local function Print(msg)
 	print("|cff33ccffDpadHeal:|r " .. msg)
 end
 
+-- Timing for /dph debug: how often each background job ran and how long it took.
+DH.perf = {}
+local function Timed(name, fn)
+	return function(...)
+		local t0 = debugprofilestop()
+		local a, b, c = fn(...)
+		local ms = debugprofilestop() - t0
+		local p = DH.perf[name]
+		if not p then p = { n = 0, ms = 0, max = 0 }; DH.perf[name] = p end
+		p.n, p.ms = p.n + 1, p.ms + ms
+		if ms > p.max then p.max = ms end
+		return a, b, c
+	end
+end
+DH.Timed = Timed
+
 local function CanChange()
 	if InCombatLockdown() then
 		Print("Settings can't be changed in combat. (Your on/off key still works.)")
@@ -355,7 +371,8 @@ local function IsAuraThing(f)
 	return false
 end
 
-local function ScanUnitFrames()
+local ScanUnitFrames
+ScanUnitFrames = function()
 	lastScan = GetTime()
 	wipe(unitFrames)
 	local f = EnumerateFrames()
@@ -378,6 +395,7 @@ local function ScanUnitFrames()
 		f = EnumerateFrames(f)
 	end
 end
+ScanUnitFrames = Timed("frame search", ScanUnitFrames)
 
 function DH.RescanFrames()
 	ScanUnitFrames()
@@ -411,7 +429,7 @@ function DH.UpdateGlow()
 	local sel = DB and DB.mode or "focus"
 	if not (DB and DB.enabled) or not UnitExists(sel) then return end
 	local hits = Matches(sel)
-	if #hits == 0 and GetTime() - lastScan > 2 then
+	if #hits == 0 and GetTime() - lastScan > 10 then
 		ScanUnitFrames()  -- frames may have been rebuilt; look again (at most every 2s)
 		hits = Matches(sel)
 	end
@@ -1407,6 +1425,14 @@ end
 
 function DH.ShowDebug()
 	local lines = { "DpadHeal debug" }
+	do
+		local parts = {}
+		for name, p in pairs(DH.perf) do
+			parts[#parts + 1] = string.format("%s: %d runs, %.0f ms total, slowest %.1f ms", name, p.n, p.ms, p.max)
+		end
+		table.sort(parts)
+		lines[#lines + 1] = "Timing since login: " .. (#parts > 0 and table.concat(parts, " | ") or "nothing yet")
+	end
 	lines[#lines + 1] = "Enabled: " .. tostring(DB.enabled) .. "  Mode: " .. DB.mode
 		.. "  Buttons: " .. (KEYSETS[DB.keyset] or KEYSETS[1]).label
 	local ks = KEYSETS[DB.keyset] or KEYSETS[1]
@@ -1802,18 +1828,55 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 	elseif event == "UPDATE_BINDINGS" then
 		if DB then DH.ApplyToggleKeyOverride() end
 	elseif event == "ACTIONBAR_SLOT_CHANGED" then
-		if DH.ready then DH.QueueConvert() end
+		-- The game sends this for many small reasons; only react when what's
+		-- in a slot actually changed.
+		if DH.ready and DH.SlotContentsChanged(arg1) then DH.QueueConvert() end
 	elseif DB then
 		if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
-			DH.UpdateRaidRoster()
-			if DH.ready then DH.QueueConvert() end  -- raid joined/left: set up or give back Left/Right
-			-- Frame addons rebuild their frames a moment after the group changes.
-			DH.RescanFrames()
-			C_Timer.After(0.5, DH.RescanFrames)
-			C_Timer.After(2, DH.RescanFrames)
+			-- Battlegrounds send bursts of these: handle the burst once, a moment
+			-- after it settles (frame addons rebuild their frames by then too).
+			DH.QueueRosterRefresh()
+		elseif event == "PLAYER_TARGET_CHANGED" and DB.mode == "focus" then
+			-- In Focus mode your pick is your focus; target changes don't matter.
 		else
 			DH.UpdateGlow()
 			C_Timer.After(0, DH.UpdateGlow)
 		end
 	end
 end)
+
+-- One refresh per burst of group changes.
+local rosterQueued = false
+function DH.QueueRosterRefresh()
+	if rosterQueued then return end
+	rosterQueued = true
+	C_Timer.After(1, function()
+		rosterQueued = false
+		DH.UpdateRaidRoster()
+		if DH.ready then DH.QueueConvert() end  -- raid joined/left: set up or give back Left/Right
+		DH.RescanFrames()
+	end)
+end
+
+-- Remember each slot's contents so repeat "slot changed" reports are ignored.
+local slotSig = {}
+function DH.SlotContentsChanged(slot)
+	if type(slot) ~= "number" or slot < 1 then
+		wipe(slotSig)
+		return true  -- "everything changed" (e.g. a bar page or spec swap)
+	end
+	local sig = "empty"
+	if HasAction(slot) then
+		local kind, id = GetActionInfo(slot)
+		sig = tostring(kind) .. ":" .. tostring(id) .. ":" .. tostring(GetActionText(slot))
+	end
+	if slotSig[slot] == sig then return false end
+	slotSig[slot] = sig
+	return true
+end
+
+-- Time the background jobs (shown in /dph debug).
+DH.SyncDpad = DH.Timed("d-pad slots", DH.SyncDpad)
+DH.ConvertHeals = DH.Timed("heal swap", DH.ConvertHeals)
+DH.UpdateRaidRoster = DH.Timed("raid groups", DH.UpdateRaidRoster)
+DH.UpdateGlow = DH.Timed("highlight", DH.UpdateGlow)

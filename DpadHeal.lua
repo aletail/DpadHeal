@@ -710,8 +710,13 @@ function DH.SyncDpad()
 			CDB.dpad[tag] = rec
 			rec.slot = slot
 			if not IsOurs(slot, tag) then
-				-- Whatever is there now becomes "what this slot does when off".
-				rec.orig = ReadSlot(slot)
+				-- Whatever is there now becomes "what this slot does when off" --
+				-- except an empty slot never replaces a real original already
+				-- recorded (the slot was cleared, not changed on purpose).
+				local now = ReadSlot(slot)
+				if not (now.kind == "empty" and rec.orig and rec.orig.kind ~= "empty") then
+					rec.orig = now
+				end
 				local idx = EnsureCycleMacro(tag, key, rec.orig)
 				if idx then
 					PickupMacro(idx)
@@ -1456,6 +1461,10 @@ end
 
 function DH.ShowDebug()
 	local lines = { "DpadHeal debug" }
+	if DH.blocked and #DH.blocked > 0 then
+		lines[#lines + 1] = "BLOCKED ACTIONS (newest last):"
+		for _, b in ipairs(DH.blocked) do lines[#lines + 1] = "  " .. b end
+	end
 	do
 		local parts = {}
 		for name, p in pairs(DH.perf) do
@@ -1874,6 +1883,21 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 			C_Timer.After(0, DH.UpdateGlow)
 		end
 	end
+end)
+
+-- When the game blocks something DpadHeal tried, record what and where
+-- (shown at the top of /dph debug).
+DH.blocked = {}
+local blockWatch = CreateFrame("Frame")
+blockWatch:RegisterEvent("ADDON_ACTION_BLOCKED")
+blockWatch:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+blockWatch:SetScript("OnEvent", function(_, event, addon, func)
+	if addon ~= ADDON then return end
+	local where = (debugstack and debugstack(3, 6, 0)) or ""
+	where = where:gsub("Interface/AddOns/", ""):gsub("\n", " < ")
+	table.insert(DH.blocked, string.format("%s: %s blocked (combat=%s) at %s", date("%H:%M:%S"),
+		tostring(func), tostring(InCombatLockdown()), where:sub(1, 300)))
+	while #DH.blocked > 5 do table.remove(DH.blocked, 1) end
 end)
 
 -- One refresh per burst of group changes.

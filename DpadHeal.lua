@@ -2137,7 +2137,12 @@ function DH.SlotContentsChanged(slot)
 	local sig = "empty"
 	if HasAction(slot) then
 		local kind, id = GetActionInfo(slot)
-		sig = tostring(kind) .. ":" .. tostring(id) .. ":" .. tostring(GetActionText(slot))
+		-- GetActionText can return nothing at all (not even nil) early in a
+		-- fresh login; tostring() with no argument is a Lua error, and an error
+		-- here ran the game's error handler from DpadHeal's code, which tainted
+		-- the gamepad UI until /reload.
+		local text = GetActionText(slot)
+		sig = tostring(kind) .. ":" .. tostring(id) .. ":" .. tostring(text)
 	end
 	if slotSig[slot] == sig then return false end
 	slotSig[slot] = sig

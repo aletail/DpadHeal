@@ -914,11 +914,17 @@ local function IsHealSpell(spellID)
 	return HealNames()[name] or false
 end
 
+-- A plain /cast in a macro only uses your hard target; the gamepad bar's
+-- real spells also fall back to your soft friendly target and yourself.
+-- These fallbacks make DpadHeal's macros behave the same way.
+local FALLBACKS = "[@target,help,nodead][@softfriend,help,nodead][@player]"
+
 local function FocusMacroBody(name)
 	if DB and (not DB.enabled or DB.mode ~= "focus") then
-		return "#showtooltip " .. name .. "\n/cast " .. name
+		return "#showtooltip " .. name .. "\n/cast " .. FALLBACKS .. " " .. name
 	end
-	return "#showtooltip " .. name .. "\n/cast [@focus,help,nodead][] " .. name
+	-- Your d-pad pick first.
+	return "#showtooltip " .. name .. "\n/cast [@focus,help,nodead]" .. FALLBACKS .. " " .. name
 end
 
 local syncPending = false
@@ -928,9 +934,9 @@ function DH.SyncMacroBodies()
 	for i = (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 30), 1, -1 do
 		local name, icon, body = GetMacroInfo(i)
 		if name and name:sub(1, #MACRO_PREFIX) == MACRO_PREFIX and body then
-			local spell = body:match("/cast %b[]%b[] ([^\n]+)") or body:match("/cast ([^\n%[]+)")
-			if spell then
-				spell = spell:gsub("%s+$", "")
+			local line = body:match("/cast[^\n]*")
+			local spell = line and line:gsub("%b[]", ""):match("^/cast%s+(.-)%s*$")
+			if spell and spell ~= "" then
 				local want = FocusMacroBody(spell)
 				if body ~= want then EditMacro(i, name, icon, want) end
 			end

@@ -776,7 +776,7 @@ local function GroupLabel(g)
 end
 
 function DH.UpdateRaidRoster()
-	if not DB then return end
+	if not DB or DB.testOff.attrs then return end  -- (test switch)
 	if InCombatLockdown() then rosterPending = true; return end
 	rosterPending = false
 	-- Clear the old layout.
@@ -1184,6 +1184,7 @@ end
 -- Reacting to on/off
 ---------------------------------------------------------------------------
 local function ApplyPhase()
+	if DB and DB.testOff and DB.testOff.attrs then return end  -- test switch
 	local phase = GetCVarBool("ActionButtonUseKeyDown") and true or false
 	btn:SetAttribute("pressphase", phase)
 	toggle:SetAttribute("pressphase", phase)
@@ -1223,9 +1224,11 @@ local function Init()
 	if InCombatLockdown() then pendingInit = true; return end
 	pendingInit = false
 	ApplyPhase()
-	btn:SetAttribute("seltype", DB.mode)
+	if not DB.testOff.attrs then  -- test switch
+		btn:SetAttribute("seltype", DB.mode)
+		toggle:SetAttribute("enabled", DB.enabled)
+	end
 	ApplyFocusFrame()
-	toggle:SetAttribute("enabled", DB.enabled)
 	DH.ApplyToggleKeyOverride()
 	DH.UpdateGlow()
 	DH.SyncMacroBodies()
@@ -1831,17 +1834,17 @@ SlashCmdList.DPADHEAL = function(msg)
 		local o = DB.testOff or {}
 		local function f(v) return v and "|cffff5555OFF|r" or "|cff55ff55on|r" end
 		Print(("Test switches - key: %s, slots: %s, glow: %s, ui: %s, init: %s, macros: %s"):format(
-			f(DB.testNoKey), f(DB.testNoSlots), f(o.glow), f(o.ui), f(o.init), f(o.macros)))
+			f(DB.testNoKey), f(DB.testNoSlots), f(o.glow), f(o.ui), f(o.init), f(o.macros)) .. ", attrs: " .. f(o.attrs))
 		Print("Hide focus frame: " .. (DB.hideFocusFrame and "|cffff5555yes|r" or "no")
 			.. ", DpadHeal " .. (DB.enabled and "on" or "off"))
 	elseif msg:match("^off ") then
 		local what = msg:match("^off (%a+)$")
-		if what == "glow" or what == "ui" or what == "init" or what == "macros" then
+		if what == "glow" or what == "ui" or what == "init" or what == "macros" or what == "attrs" then
 			DB.testOff[what] = not DB.testOff[what] or nil
 			Print(("Test: %s is now %s. Quit the game fully and log back in to test."):format(
 				what, DB.testOff[what] and "OFF" or "back ON"))
 		else
-			Print("Test switches: /dph off glow, /dph off ui, /dph off init, /dph off macros")
+			Print("Test switches: /dph off glow, /dph off ui, /dph off init, /dph off macros, /dph off attrs")
 		end
 	elseif msg == "noslots" then
 		DB.testNoSlots = not DB.testNoSlots or nil

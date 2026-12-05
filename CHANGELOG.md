@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.4 (2026-12-05)
 
 - Fixed: with WoW Forever's gamepad UI on, the first fight or loot after starting the game could make the game block its own gamepad bindings, loot window and buff timers and blame DpadHeal ("DpadHeal has been blocked"), until a /reload. Early in a fresh login DpadHeal could hit a Lua error while checking your action bars, and the game's error handling then ran as DpadHeal's code. That error is fixed. DpadHeal also no longer adds its Reset confirmation to the game's shared popup list; it's now DpadHeal's own small window.
 

@@ -1157,6 +1157,7 @@ toggle:HookScript("OnAttributeChanged", function(_, name, value)
 	end
 	if name ~= "enabled" or not DB then return end
 	DB.enabled = value and true or false
+	if DH.Did then DH.Did(DB.enabled and "turned on" or "turned off") end
 	DH.UpdateGlow()
 	if DH.ready then
 		UIErrorsFrame:AddMessage(DB.enabled and "DpadHeal on" or "DpadHeal off",
@@ -1460,6 +1461,7 @@ local function Describe(o)
 end
 
 function DH.ShowDebug()
+	DH.Did("opened debug window")
 	local lines = { "DpadHeal debug" }
 	if DH.blocked and #DH.blocked > 0 then
 		lines[#lines + 1] = "BLOCKED ACTIONS (newest last):"
@@ -1541,8 +1543,8 @@ function DH.ShowDebug()
 	end
 	debugFrame.eb:SetText(table.concat(lines, "\n"))
 	debugFrame:Show()
-	debugFrame.eb:SetFocus()
-	debugFrame.eb:HighlightText()
+	-- No automatic focus: a focused text box makes the gamepad UI react, which
+	-- has caused "blocked" messages. Click the text to copy it.
 end
 
 ---------------------------------------------------------------------------
@@ -1781,12 +1783,14 @@ SlashCmdList.DPADHEAL = function(msg)
 	elseif msg == "debug" then
 		DH.ShowDebug()
 	elseif category then
+		DH.Did("opened settings (/dph)")
 		Settings.OpenToCategory(category:GetID())
 	end
 end
 
 -- Minimap addon menu entry (see the .toc): opens the settings page.
 function DpadHeal_OnAddonCompartmentClick()
+	DH.Did("opened settings (minimap menu)")
 	if category then Settings.OpenToCategory(category:GetID()) end
 end
 
@@ -1885,6 +1889,10 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 	end
 end)
 
+-- What DpadHeal last did (named in blocked-action records).
+DH.lastDid = "nothing yet"
+function DH.Did(what) DH.lastDid = date("%H:%M:%S") .. " " .. what end
+
 -- When the game blocks something DpadHeal tried, record what and where
 -- (shown at the top of /dph debug).
 DH.blocked = {}
@@ -1895,8 +1903,8 @@ blockWatch:SetScript("OnEvent", function(_, event, addon, func)
 	if addon ~= ADDON then return end
 	local where = (debugstack and debugstack(3, 6, 0)) or ""
 	where = where:gsub("Interface/AddOns/", ""):gsub("\n", " < ")
-	table.insert(DH.blocked, string.format("%s: %s blocked (combat=%s) at %s", date("%H:%M:%S"),
-		tostring(func), tostring(InCombatLockdown()), where:sub(1, 300)))
+	table.insert(DH.blocked, string.format("%s: %s blocked (combat=%s; DpadHeal last: %s) at %s",
+		date("%H:%M:%S"), tostring(func), tostring(InCombatLockdown()), DH.lastDid, where:sub(1, 300)))
 	while #DH.blocked > 5 do table.remove(DH.blocked, 1) end
 end)
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: opening `/dph debug` put the cursor in its text box straight away, which made WoW Forever's gamepad UI react and could trigger a "DpadHeal has been blocked" message. Click the text to copy it.
+- `/dph debug`: each blocked-action record now also says what DpadHeal had last done (opened settings, opened the debug window, turned on or off).
+
 ## 1.1.1 (2026-12-04)
 
 - Fixed: short stutters, mostly in battlegrounds. Changing target (including the automatic target change when you cast at an enemy) no longer makes DpadHeal look through every frame in the UI. Bursts of group changes are handled once, a moment after they settle. Action bar checks only run when a slot's contents actually change. The full frame search runs far less often.

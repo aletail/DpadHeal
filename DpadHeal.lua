@@ -1828,12 +1828,12 @@ SlashCmdList.DPADHEAL = function(msg)
 		DH.ShowDebug()
 	elseif msg:match("^off ") then
 		local what = msg:match("^off (%a+)$")
-		if what == "glow" or what == "ui" then
+		if what == "glow" or what == "ui" or what == "init" then
 			DB.testOff[what] = not DB.testOff[what] or nil
 			Print(("Test: %s is now %s. Quit the game fully and log back in to test."):format(
 				what, DB.testOff[what] and "OFF" or "back ON"))
 		else
-			Print("Test switches: /dph off glow, /dph off ui")
+			Print("Test switches: /dph off glow, /dph off ui, /dph off init")
 		end
 	elseif msg == "noslots" then
 		DB.testNoSlots = not DB.testNoSlots or nil
@@ -1911,6 +1911,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 			BuildSettings()
 			BuildHealSettings(category)
 		end
+	elseif DB and DB.testOff and DB.testOff.init then
+		return  -- test switch (/dph off init): do nothing after loading
 	elseif event == "PLAYER_LOGIN" then
 		Init()
 	elseif event == "PLAYER_LOGOUT" then

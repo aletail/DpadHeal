@@ -1827,6 +1827,13 @@ SlashCmdList.DPADHEAL = function(msg)
 		StaticPopup_Show("DPADHEAL_RESET")
 	elseif msg == "debug" then
 		DH.ShowDebug()
+	elseif msg == "switches" then
+		local o = DB.testOff or {}
+		local function f(v) return v and "|cffff5555OFF|r" or "|cff55ff55on|r" end
+		Print(("Test switches - key: %s, slots: %s, glow: %s, ui: %s, init: %s, macros: %s"):format(
+			f(DB.testNoKey), f(DB.testNoSlots), f(o.glow), f(o.ui), f(o.init), f(o.macros)))
+		Print("Hide focus frame: " .. (DB.hideFocusFrame and "|cffff5555yes|r" or "no")
+			.. ", DpadHeal " .. (DB.enabled and "on" or "off"))
 	elseif msg:match("^off ") then
 		local what = msg:match("^off (%a+)$")
 		if what == "glow" or what == "ui" or what == "init" or what == "macros" then

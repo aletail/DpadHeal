@@ -1533,6 +1533,39 @@ local function Describe(o)
 	return o.kind .. " " .. tostring(o.name or o.id) .. " (" .. tostring(OrigName(o)) .. ")"
 end
 
+-- A window with copyable text (click the text, Ctrl+A, Ctrl+C).
+function DH.ShowTextWindow(title, text)
+	if not debugFrame then
+		debugFrame = CreateFrame("Frame", "DpadHealDebug", UIParent, "BackdropTemplate")
+		debugFrame:SetSize(600, 260)
+		debugFrame:SetPoint("CENTER")
+		debugFrame:SetFrameStrata("DIALOG")
+		debugFrame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+		debugFrame:SetBackdropColor(0, 0, 0, 0.9)
+		debugFrame:SetBackdropBorderColor(0.2, 1, 0.2, 1)
+		local close = CreateFrame("Button", nil, debugFrame, "UIPanelCloseButton")
+		close:SetPoint("TOPRIGHT")
+		local sf = CreateFrame("ScrollFrame", nil, debugFrame, "UIPanelScrollFrameTemplate")
+		sf:SetPoint("TOPLEFT", 10, -28)
+		sf:SetPoint("BOTTOMRIGHT", -30, 10)
+		local eb = CreateFrame("EditBox", nil, sf)
+		eb:SetMultiLine(true)
+		eb:SetFontObject(ChatFontNormal)
+		eb:SetWidth(550)
+		eb:SetAutoFocus(false)
+		eb:SetScript("OnEscapePressed", function() debugFrame:Hide() end)
+		debugFrame:SetScript("OnHide", function() eb:ClearFocus() end)
+		sf:SetScrollChild(eb)
+		debugFrame.eb = eb
+		local t = debugFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		t:SetPoint("TOPLEFT", 10, -8)
+		debugFrame.title = t
+	end
+	debugFrame.title:SetText(title .. " (click text, Ctrl+A, Ctrl+C)")
+	debugFrame.eb:SetText(text)
+	debugFrame:Show()
+end
+
 function DH.ShowDebug()
 	DH.Did("opened debug window")
 	local lines = { "DpadHeal debug" }
@@ -1588,34 +1621,7 @@ function DH.ShowDebug()
 	lines[#lines + 1] = "On/off key: " .. DH.GetToggleKeyText()
 	lines[#lines + 1] = "Act on key down: " .. tostring(GetCVarBool("ActionButtonUseKeyDown"))
 
-	if not debugFrame then
-		debugFrame = CreateFrame("Frame", "DpadHealDebug", UIParent, "BackdropTemplate")
-		debugFrame:SetSize(600, 260)
-		debugFrame:SetPoint("CENTER")
-		debugFrame:SetFrameStrata("DIALOG")
-		debugFrame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-		debugFrame:SetBackdropColor(0, 0, 0, 0.9)
-		debugFrame:SetBackdropBorderColor(0.2, 1, 0.2, 1)
-		local close = CreateFrame("Button", nil, debugFrame, "UIPanelCloseButton")
-		close:SetPoint("TOPRIGHT")
-		local sf = CreateFrame("ScrollFrame", nil, debugFrame, "UIPanelScrollFrameTemplate")
-		sf:SetPoint("TOPLEFT", 10, -28)
-		sf:SetPoint("BOTTOMRIGHT", -30, 10)
-		local eb = CreateFrame("EditBox", nil, sf)
-		eb:SetMultiLine(true)
-		eb:SetFontObject(ChatFontNormal)
-		eb:SetWidth(550)
-		eb:SetAutoFocus(false)
-		eb:SetScript("OnEscapePressed", function() debugFrame:Hide() end)
-		debugFrame:SetScript("OnHide", function() eb:ClearFocus() end)
-		sf:SetScrollChild(eb)
-		debugFrame.eb = eb
-		local t = debugFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-		t:SetPoint("TOPLEFT", 10, -8)
-		t:SetText("DpadHeal debug (click text, Ctrl+A, Ctrl+C)")
-	end
-	debugFrame.eb:SetText(table.concat(lines, "\n"))
-	debugFrame:Show()
+	DH.ShowTextWindow("DpadHeal debug", table.concat(lines, "\n"))
 	-- No automatic focus: a focused text box makes the gamepad UI react, which
 	-- has caused "blocked" messages. Click the text to copy it.
 end
@@ -1943,11 +1949,11 @@ SlashCmdList.DPADHEAL = function(msg)
 		DH.TaintScan("by hand")
 	elseif msg == "scan list" then
 		local list = DB.taintFindings or {}
-		if #list == 0 then Print("No taint found yet.") end
-		for n, f in ipairs(list) do
-			if n > 40 then Print("...and " .. (#list - 40) .. " more (all saved in DpadHealDB).") break end
-			Print(("%s [%s] %s  (DpadHeal last: %s)"):format(f.when, f.scan, f.where, tostring(f.last)))
+		local lines = { ("%d place(s) marked by DpadHeal:"):format(#list) }
+		for _, f in ipairs(list) do
+			lines[#lines + 1] = ("%s [%s] %s  (DpadHeal last: %s)"):format(f.when, f.scan, f.where, tostring(f.last))
 		end
+		DH.ShowTextWindow("DpadHeal taint scan", table.concat(lines, "\n"))
 	elseif msg == "debug" then
 		DH.ShowDebug()
 	elseif msg == "switches" then

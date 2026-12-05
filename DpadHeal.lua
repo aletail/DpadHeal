@@ -1838,6 +1838,92 @@ end
 ---------------------------------------------------------------------------
 SLASH_DPADHEAL1 = "/dpadheal"
 SLASH_DPADHEAL2 = "/dph"
+---------------------------------------------------------------------------
+-- Taint finder (test builds): looks through the game's global tables for
+-- values that DpadHeal's code left behind (the game marks each one with the
+-- addon that wrote it). Results go to chat and to DpadHealDB.taintFindings.
+---------------------------------------------------------------------------
+local scanRunning = false
+local function OwnName(k)
+	return type(k) == "string" and (k:find("^DpadHeal") or k:find("DPADHEAL") or k:find("DpadHeal"))
+end
+function DH.TaintScan(label, quiet)
+	if scanRunning or not issecurevariable then return end
+	scanRunning = true
+	DB.taintFindings = DB.taintFindings or {}
+	local seen = {}
+	for _, f in ipairs(DB.taintFindings) do seen[f.where] = true end
+	local keys = {}
+	for k in pairs(_G) do keys[#keys + 1] = k end
+	local newCount, i, nodes = 0, 0, 0
+	local function record(where)
+		if seen[where] then return end
+		seen[where] = true
+		newCount = newCount + 1
+		table.insert(DB.taintFindings, { when = date("%H:%M:%S"), scan = label, where = where, last = DH.lastDid })
+	end
+	local function check(t, k, where)
+		local ok, sec, who = pcall(issecurevariable, t, k)
+		if ok and not sec and who == ADDON then record(where) end
+	end
+	local visited = {}
+	local function walk(t, path, depth)
+		if visited[t] or nodes > 300000 then return end
+		visited[t] = true
+		local n = 0
+		local ok = pcall(function()
+			for k, v in next, t do
+				n = n + 1
+				if n > 400 then break end
+				nodes = nodes + 1
+				local kname = (type(k) == "string" or type(k) == "number") and tostring(k) or ("<" .. type(k) .. ">")
+				check(t, k, path .. "." .. kname)
+				if depth < 3 and type(v) == "table" and not OwnName(k) then walk(v, path .. "." .. kname, depth + 1) end
+			end
+		end)
+	end
+	local ticker
+	ticker = C_Timer.NewTicker(0, function()
+		local stop = math.min(i + 300, #keys)
+		for j = i + 1, stop do
+			local k = keys[j]
+			if type(k) == "string" and not OwnName(k) then
+				local ok, sec, who = pcall(issecurevariable, k)
+				if ok and not sec and who == ADDON then record("_G." .. k) end
+				local v = rawget(_G, k)
+				if type(v) == "table" then walk(v, k, 1) end
+			end
+		end
+		i = stop
+		if i >= #keys then
+			ticker:Cancel()
+			scanRunning = false
+			if not quiet or newCount > 0 then
+				Print(("Taint scan (%s): %d new place(s) marked by DpadHeal, %d total. /dph scan list shows them."):format(label, newCount, #DB.taintFindings))
+			end
+		end
+	end)
+end
+
+local scanWatch = CreateFrame("Frame")
+scanWatch:RegisterEvent("PLAYER_LOGIN")
+scanWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
+scanWatch:RegisterEvent("LOOT_OPENED")
+local scannedCombat, scannedLoot = false, false
+scanWatch:SetScript("OnEvent", function(_, event)
+	if not DB then return end
+	if event == "PLAYER_LOGIN" then
+		DB.taintFindings = {}
+		C_Timer.After(10, function() DH.TaintScan("10s after login") end)
+	elseif event == "PLAYER_REGEN_DISABLED" and not scannedCombat then
+		scannedCombat = true
+		DH.TaintScan("first fight")
+	elseif event == "LOOT_OPENED" and not scannedLoot then
+		scannedLoot = true
+		DH.TaintScan("first loot")
+	end
+end)
+
 SlashCmdList.DPADHEAL = function(msg)
 	msg = (msg or ""):lower():match("^%s*(.-)%s*$")
 	if msg == "toggle" then
@@ -1853,6 +1939,15 @@ SlashCmdList.DPADHEAL = function(msg)
 		DH.QueueConvert()
 	elseif msg == "reset" then
 		DH.ConfirmReset()
+	elseif msg == "scan" then
+		DH.TaintScan("by hand")
+	elseif msg == "scan list" then
+		local list = DB.taintFindings or {}
+		if #list == 0 then Print("No taint found yet.") end
+		for n, f in ipairs(list) do
+			if n > 40 then Print("...and " .. (#list - 40) .. " more (all saved in DpadHealDB).") break end
+			Print(("%s [%s] %s  (DpadHeal last: %s)"):format(f.when, f.scan, f.where, tostring(f.last)))
+		end
 	elseif msg == "debug" then
 		DH.ShowDebug()
 	elseif msg == "switches" then

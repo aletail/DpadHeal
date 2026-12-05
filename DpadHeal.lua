@@ -1135,6 +1135,11 @@ local appliedToggleKeys
 
 function DH.ApplyToggleKeyOverride()
 	if InCombatLockdown() or not DB then return end
+	-- Test switch (/dph nokey): set no override binding at all.
+	if DB.testNoKey then
+		if appliedToggleKeys then ClearOverrideBindings(keyOwner); appliedToggleKeys = nil end
+		return
+	end
 	local keys = { GetBindingKey(TOGGLE_CMD) }
 	if DB.toggleKey then table.insert(keys, 1, DB.toggleKey) end
 	local sig = table.concat(keys, ",")
@@ -1816,6 +1821,12 @@ SlashCmdList.DPADHEAL = function(msg)
 		StaticPopup_Show("DPADHEAL_RESET")
 	elseif msg == "debug" then
 		DH.ShowDebug()
+	elseif msg == "nokey" then
+		DB.testNoKey = not DB.testNoKey or nil
+		Print(DB.testNoKey
+			and "Test: the on/off key is now OFF (use /dph toggle). Log out fully and back in to test."
+			or "Test: the on/off key is back ON.")
+		DH.ApplyToggleKeyOverride()
 	elseif category then
 		DH.Did("opened settings (/dph)")
 		Settings.OpenToCategory(category:GetID())

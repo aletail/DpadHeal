@@ -1110,9 +1110,21 @@ end
 local hiddenParent = CreateFrame("Frame")
 hiddenParent:Hide()
 
+-- Moving the focus frame from addon code can taint Edit Mode's layout (and
+-- with it the buff bar, loot window and gamepad bindings), so only touch it
+-- when hiding is on, or to undo our own move.
+local focusMoved = false
 local function ApplyFocusFrame()
 	if not FocusFrame then return end
-	FocusFrame:SetParent(DB.hideFocusFrame and hiddenParent or UIParent)
+	if DB.hideFocusFrame then
+		if not focusMoved then
+			FocusFrame:SetParent(hiddenParent)
+			focusMoved = true
+		end
+	elseif focusMoved then
+		FocusFrame:SetParent(UIParent)
+		focusMoved = false
+	end
 end
 
 ---------------------------------------------------------------------------

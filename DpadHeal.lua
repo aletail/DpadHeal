@@ -381,6 +381,7 @@ local ScanUnitFrames
 ScanUnitFrames = function()
 	lastScan = GetTime()
 	wipe(unitFrames)
+	if DB and DB.testOff and DB.testOff.glow then return end  -- test switch
 	local f = EnumerateFrames()
 	while f do
 		pcall(function()
@@ -432,6 +433,7 @@ end
 
 function DH.UpdateGlow()
 	for _, g in ipairs(glows) do g:Hide() end
+	if DB and DB.testOff and DB.testOff.glow then return end  -- test switch
 	local sel = DB and DB.mode or "focus"
 	if not (DB and DB.enabled) or not UnitExists(sel) then return end
 	local hits = Matches(sel)
@@ -1303,7 +1305,7 @@ function DH.Reset()
 	return true
 end
 
-StaticPopupDialogs["DPADHEAL_RESET"] = {
+local RESET_POPUP = {
 	text = "Reset DpadHeal?\n\nYour d-pad slots and heals go back to how they were before DpadHeal, "
 		.. "its macros are deleted, and it's turned off.",
 	button1 = "Reset",
@@ -1824,6 +1826,15 @@ SlashCmdList.DPADHEAL = function(msg)
 		StaticPopup_Show("DPADHEAL_RESET")
 	elseif msg == "debug" then
 		DH.ShowDebug()
+	elseif msg:match("^off ") then
+		local what = msg:match("^off (%a+)$")
+		if what == "glow" or what == "ui" then
+			DB.testOff[what] = not DB.testOff[what] or nil
+			Print(("Test: %s is now %s. Quit the game fully and log back in to test."):format(
+				what, DB.testOff[what] and "OFF" or "back ON"))
+		else
+			Print("Test switches: /dph off glow, /dph off ui")
+		end
 	elseif msg == "noslots" then
 		DB.testNoSlots = not DB.testNoSlots or nil
 		Print(DB.testNoSlots
@@ -1894,8 +1905,12 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		if DB.mode ~= "target" and DB.mode ~= "focus" then DB.mode = "focus" end
 		if DB.toggleKey == "PADSOCIAL" then DB.toggleKey = nil end
 		DB.healMethod = nil  -- setting from a pre-release test build
-		BuildSettings()
-		BuildHealSettings(category)
+		DB.testOff = DB.testOff or {}
+		if not DB.testOff.ui then
+			StaticPopupDialogs["DPADHEAL_RESET"] = RESET_POPUP
+			BuildSettings()
+			BuildHealSettings(category)
+		end
 	elseif event == "PLAYER_LOGIN" then
 		Init()
 	elseif event == "PLAYER_LOGOUT" then

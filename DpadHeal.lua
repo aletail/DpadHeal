@@ -502,10 +502,15 @@ local function FindDpadButton(key)
 end
 
 -- Action slot number used by a d-pad direction on the gamepad bar's normal layer.
+-- Found once, then remembered: the gamepad bar's buttons stay the same all
+-- session, even while the bar is briefly hidden (e.g. with a menu open). The
+-- full search runs at most every 5 seconds, and only until it succeeds.
 local dpadFrames = {}
+local lastDpadSearch = {}
 local function SlotForKey(key)
 	local f = dpadFrames[key]
-	if not ButtonSized(f) then
+	if not f and GetTime() - (lastDpadSearch[key] or -10) >= 5 then
+		lastDpadSearch[key] = GetTime()
 		f = FindDpadButton(key)
 		dpadFrames[key] = f
 	end
@@ -568,12 +573,31 @@ local function OrigName(o)
 	end
 end
 
+-- How the slot should look while DpadHeal is off: like the original.
+-- Returns the "#showtooltip" line to use (or nil) and a fixed icon (or nil).
+local function OffLook(orig)
+	if not orig or orig.kind == "empty" then return nil, nil end
+	if orig.kind == "macro" then
+		-- Copy the original macro's look: its own #showtooltip line if it has
+		-- one, otherwise its icon.
+		local i = GetMacroIndexByName(orig.name or "")
+		if not i or i == 0 then return nil, nil end
+		local _, icon, body = GetMacroInfo(i)
+		local st = body and body:match("^(#showtooltip[^\n]*)")
+		if st then return st, nil end
+		return nil, icon
+	end
+	local n = OrigName(orig)
+	if n then return "#showtooltip " .. n, nil end
+	return nil, nil
+end
+
 local function CycleMacroBody(tag, orig)
 	local phase = GetCVarBool("ActionButtonUseKeyDown") and " true" or ""
 	local click = "/click DpadHealButton " .. CYCLE_BUTTON[tag] .. phase
-	if not DB.enabled and orig and orig.kind ~= "empty" then
-		local n = OrigName(orig)
-		if n then return "#showtooltip " .. n .. "\n" .. click end
+	if not DB.enabled then
+		local st = OffLook(orig)
+		if st then return st .. "\n" .. click end
 	end
 	return click
 end
@@ -582,7 +606,14 @@ local function EnsureCycleMacro(tag, key, orig)
 	local name = CYCLE_MACRO[tag]
 	local body = CycleMacroBody(tag, orig)
 	local icon = ARROWS[key] or "INV_MISC_QUESTIONMARK"
-	if not DB.enabled and body:find("^#showtooltip") then icon = "INV_MISC_QUESTIONMARK" end
+	if not DB.enabled then
+		local st, origIcon = OffLook(orig)
+		if st then
+			icon = "INV_MISC_QUESTIONMARK"  -- the #showtooltip line sets the picture
+		elseif origIcon then
+			icon = origIcon
+		end
+	end
 	local idx = GetMacroIndexByName(name)
 	if idx and idx > 0 then
 		local _, _, curBody = GetMacroInfo(idx)

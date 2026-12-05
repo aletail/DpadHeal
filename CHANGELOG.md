@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changed: switching DpadHeal off now puts the real original actions back in your d-pad slots, instead of leaving DpadHeal's action there dressed up with the original's icon. Switching on records whatever is in the slots at that moment. If you switch off mid-fight, the slots act like the originals straight away and the originals go back in when the fight ends.
 - Fixed: while DpadHeal is off, a d-pad slot whose original was a macro (one of DpadHeal's own `DH:` heal macros, or a macro from another addon) did nothing when pressed. WoW won't let one macro start another, and the d-pad slot is itself a macro. DpadHeal now runs a copy of the original macro's text instead.
 
 ## 1.1.2 (2026-12-04)

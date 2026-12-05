@@ -718,18 +718,11 @@ function DH.SyncDpad()
 		local slot = slots[tag]
 		local rec = CDB.dpad[tag]
 		if slot and not DB.enabled then
-			-- Off: leave the slot alone, except a slot that was empty before
-			-- DpadHeal is emptied again (no leftover arrow).
+			-- Off: put the real original back in the slot (an empty one is
+			-- emptied). The record is kept; switching on records the slot again.
 			found = found + 1
 			if rec then
-				if IsOurs(slot, tag) then
-					if not rec.orig or rec.orig.kind == "empty" then
-						PickupAction(slot)
-						ClearCursor()
-					else
-						EnsureCycleMacro(tag, key, rec.orig)  -- shows the original's icon
-					end
-				end
+				if IsOurs(slot, tag) then RestoreSlot(tag) end
 				SetOffAttrs(tag, rec.orig)
 			end
 		elseif slot then

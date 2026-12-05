@@ -949,6 +949,7 @@ end
 
 local syncPending = false
 function DH.SyncMacroBodies()
+	if DB and DB.testOff and DB.testOff.macros then return end  -- test switch
 	if InCombatLockdown() then syncPending = true; return end
 	syncPending = false
 	for i = (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 30), 1, -1 do
@@ -1828,12 +1829,12 @@ SlashCmdList.DPADHEAL = function(msg)
 		DH.ShowDebug()
 	elseif msg:match("^off ") then
 		local what = msg:match("^off (%a+)$")
-		if what == "glow" or what == "ui" or what == "init" then
+		if what == "glow" or what == "ui" or what == "init" or what == "macros" then
 			DB.testOff[what] = not DB.testOff[what] or nil
 			Print(("Test: %s is now %s. Quit the game fully and log back in to test."):format(
 				what, DB.testOff[what] and "OFF" or "back ON"))
 		else
-			Print("Test switches: /dph off glow, /dph off ui, /dph off init")
+			Print("Test switches: /dph off glow, /dph off ui, /dph off init, /dph off macros")
 		end
 	elseif msg == "noslots" then
 		DB.testNoSlots = not DB.testNoSlots or nil

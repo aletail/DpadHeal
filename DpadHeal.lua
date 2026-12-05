@@ -70,6 +70,11 @@ local function Timed(name, fn)
 end
 DH.Timed = Timed
 
+-- A plain /cast (or a secure button with no unit) only uses your hard
+-- target; the gamepad bar's real spells also fall back to your soft friendly
+-- target and yourself. DpadHeal's casts use the same fallbacks.
+local FALLBACKS = "[@target,help,nodead][@softfriend,help,nodead][@player]"
+
 local function CanChange()
 	if InCombatLockdown() then
 		Print("Settings can't be changed in combat. (Your on/off key still works.)")
@@ -144,6 +149,7 @@ btn:WrapScript(btn, "OnClick", [[
 		self:SetAttribute("spell", self:GetAttribute("off" .. tag .. "spell"))
 		self:SetAttribute("macro", self:GetAttribute("off" .. tag .. "macro"))
 		self:SetAttribute("item", self:GetAttribute("off" .. tag .. "item"))
+		self:SetAttribute("macrotext", self:GetAttribute("off" .. tag .. "macrotext"))
 		return
 	end
 
@@ -631,14 +637,25 @@ end
 
 -- What the cycle button does while DpadHeal is off: the slot's original action.
 local function SetOffAttrs(tag, o)
-	local t, spell, macro, item
-	if o and o.kind == "spell" then t, spell = "spell", o.id
+	local t, spell, macro, item, macrotext
+	if o and o.kind == "spell" then
+		-- Cast it the way the gamepad bar would: helpful spells fall back to
+		-- your soft friendly target and yourself when you have no friendly target.
+		local name = C_Spell.GetSpellName(o.id)
+		local ok, help = pcall(C_Spell.IsSpellHelpful, o.id)
+		help = ok and notSecret(help) and help
+		if name and notSecret(name) then
+			t, macrotext = "macro", "/cast " .. (help and (FALLBACKS .. " ") or "") .. name
+		else
+			t, spell = "spell", o.id
+		end
 	elseif o and o.kind == "macro" then t, macro = "macro", o.name
 	elseif o and o.kind == "item" then t, item = "item", "item:" .. tostring(o.id) end
 	btn:SetAttribute("off" .. tag .. "type", t)
 	btn:SetAttribute("off" .. tag .. "spell", spell)
 	btn:SetAttribute("off" .. tag .. "macro", macro)
 	btn:SetAttribute("off" .. tag .. "item", item)
+	btn:SetAttribute("off" .. tag .. "macrotext", macrotext)
 end
 
 -- Put the slot back the way it was before DpadHeal (keeps the record unless asked).
@@ -913,11 +930,6 @@ local function IsHealSpell(spellID)
 	if DB and DB.healAdd and DB.healAdd[name] then return true end
 	return HealNames()[name] or false
 end
-
--- A plain /cast in a macro only uses your hard target; the gamepad bar's
--- real spells also fall back to your soft friendly target and yourself.
--- These fallbacks make DpadHeal's macros behave the same way.
-local FALLBACKS = "[@target,help,nodead][@softfriend,help,nodead][@player]"
 
 local function FocusMacroBody(name)
 	if DB and (not DB.enabled or DB.mode ~= "focus") then

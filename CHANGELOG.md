@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: with DpadHeal off, or on with no pick, a swapped heal or buff (for example Power Word: Fortitude) did nothing when you had no friendly hard target. Real spells on the gamepad bar fall back to your soft friendly target or yourself, and a plain macro doesn't. DpadHeal's macros now use the same fallbacks: your pick (when on), then your friendly target, your soft friendly target, then yourself.
+- Fixed: with DpadHeal off, or on with no pick, a swapped heal or buff (for example Power Word: Fortitude) did nothing when you had no friendly hard target. Real spells on the gamepad bar fall back to your soft friendly target or yourself, and a plain macro doesn't. DpadHeal's macros now use the same fallbacks: your pick (when on), then your friendly target, your soft friendly target, then yourself. The same applies to a d-pad slot's original spell while DpadHeal is off.
 - Fixed: opening `/dph debug` put the cursor in its text box straight away, which made WoW Forever's gamepad UI react and could trigger a "DpadHeal has been blocked" message. Click the text to copy it.
 - `/dph debug`: each blocked-action record now also says what DpadHeal had last done (opened settings, opened the debug window, turned on or off).
 

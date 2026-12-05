@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 (2026-12-04)
 
 - Fixed: short stutters, mostly in battlegrounds. Changing target (including the automatic target change when you cast at an enemy) no longer makes DpadHeal look through every frame in the UI. Bursts of group changes are handled once, a moment after they settle. Action bar checks only run when a slot's contents actually change. The full frame search runs far less often.
 - Fixed: checking the d-pad slots could take 25 ms or more (a stutter) after the gamepad bar had been hidden, for example while a menu was open. DpadHeal now remembers the d-pad slots instead of searching every frame again.
 - Fixed: while DpadHeal is off, a d-pad slot whose original was a macro (for example from another addon) showed a question mark. It now shows that macro's own icon.
+- Fixed: a d-pad slot's original action (what it does while DpadHeal is off) could be lost and recorded as "empty". A recorded original is no longer replaced just because its slot was found empty.
+- `/dph debug` now lists any action the game blocked DpadHeal from doing, with where it happened, to help track down "blocked" messages.
 - `/dph debug` now shows how often DpadHeal's background jobs ran and how long they took.
 
 ## 1.1.0 (2026-12-03)

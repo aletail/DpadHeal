@@ -83,11 +83,9 @@ local function CanChange()
 	return true
 end
 
--- Keybinding menu labels
-BINDING_HEADER_DPADHEAL = "DpadHeal"
-_G["BINDING_NAME_CLICK DpadHealToggle:LeftButton"] = "Turn DpadHeal on/off"
-_G["BINDING_NAME_CLICK DpadHealButton:Up"] = "Previous party member"
-_G["BINDING_NAME_CLICK DpadHealButton:Down"] = "Next party member"
+-- Keybinding menu labels: left out in this test build. The gamepad UI reads
+-- these names when it shows button prompts, and a name set by an addon may
+-- carry that addon's taint into the gamepad bindings.
 
 ---------------------------------------------------------------------------
 -- On/off switch. A secure button (so your on/off key works in combat) that's

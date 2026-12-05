@@ -1832,17 +1832,17 @@ SlashCmdList.DPADHEAL = function(msg)
 		local o = DB.testOff or {}
 		local function f(v) return v and "|cffff5555OFF|r" or "|cff55ff55on|r" end
 		Print(("Test switches - key: %s, slots: %s, glow: %s, ui: %s, init: %s, macros: %s"):format(
-			f(DB.testNoKey), f(DB.testNoSlots), f(o.glow), f(o.ui), f(o.init), f(o.macros)) .. ", attrs: " .. f(o.attrs))
+			f(DB.testNoKey), f(DB.testNoSlots), f(o.glow), f(o.ui), f(o.init), f(o.macros)) .. ", attrs: " .. f(o.attrs) .. ", popup: " .. f(o.popup))
 		Print("Hide focus frame: " .. (DB.hideFocusFrame and "|cffff5555yes|r" or "no")
 			.. ", DpadHeal " .. (DB.enabled and "on" or "off"))
 	elseif msg:match("^off ") then
 		local what = msg:match("^off (%a+)$")
-		if what == "glow" or what == "ui" or what == "init" or what == "macros" or what == "attrs" then
+		if what == "glow" or what == "ui" or what == "init" or what == "macros" or what == "attrs" or what == "popup" then
 			DB.testOff[what] = not DB.testOff[what] or nil
 			Print(("Test: %s is now %s. Quit the game fully and log back in to test."):format(
 				what, DB.testOff[what] and "OFF" or "back ON"))
 		else
-			Print("Test switches: /dph off glow, /dph off ui, /dph off init, /dph off macros, /dph off attrs")
+			Print("Test switches: /dph off glow, /dph off ui, /dph off init, /dph off macros, /dph off attrs, /dph off popup")
 		end
 	elseif msg == "noslots" then
 		DB.testNoSlots = not DB.testNoSlots or nil
@@ -1916,7 +1916,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		DB.healMethod = nil  -- setting from a pre-release test build
 		DB.testOff = DB.testOff or {}
 		if not DB.testOff.ui then
-			StaticPopupDialogs["DPADHEAL_RESET"] = RESET_POPUP
+			if not DB.testOff.popup then StaticPopupDialogs["DPADHEAL_RESET"] = RESET_POPUP end
 			BuildSettings()
 			BuildHealSettings(category)
 		end

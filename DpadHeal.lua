@@ -671,6 +671,7 @@ end
 
 -- Put the slot back the way it was before DpadHeal (keeps the record unless asked).
 local function RestoreSlot(tag, forget)
+	if DB and DB.testNoSlots then return end
 	local rec = CDB.dpad[tag]
 	if not rec or not rec.slot then return end
 	if IsOurs(rec.slot, tag) then
@@ -691,6 +692,7 @@ end
 -- there before. Out of combat only.
 function DH.SyncDpad()
 	if not DB then return end
+	if DB.testNoSlots then return 99 end  -- test switch (/dph noslots)
 	if InCombatLockdown() then dpadPending = true; return end
 	if GetCursorInfo() then C_Timer.After(0.5, DH.SyncDpad); return end
 	dpadPending = false
@@ -998,6 +1000,7 @@ end
 
 function DH.ConvertHeals(quiet)
 	if InCombatLockdown() then return false end
+	if DB and DB.testNoSlots then return false end  -- test switch (/dph noslots)
 	if GetCursorInfo() then
 		if quiet then return false end
 		ClearCursor()
@@ -1821,6 +1824,11 @@ SlashCmdList.DPADHEAL = function(msg)
 		StaticPopup_Show("DPADHEAL_RESET")
 	elseif msg == "debug" then
 		DH.ShowDebug()
+	elseif msg == "noslots" then
+		DB.testNoSlots = not DB.testNoSlots or nil
+		Print(DB.testNoSlots
+			and "Test: DpadHeal won't touch your action bars at all now. Quit the game fully and log back in to test."
+			or "Test: action bar changes are back ON. /reload to set things up again.")
 	elseif msg == "nokey" then
 		DB.testNoKey = not DB.testNoKey or nil
 		Print(DB.testNoKey

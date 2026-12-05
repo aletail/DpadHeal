@@ -649,7 +649,18 @@ local function SetOffAttrs(tag, o)
 		else
 			t, spell = "spell", o.id
 		end
-	elseif o and o.kind == "macro" then t, macro = "macro", o.name
+	elseif o and o.kind == "macro" then
+		-- Run a copy of the macro's text. Starting the macro by name doesn't
+		-- work here: the d-pad slot is itself a macro, and WoW won't let one
+		-- macro start another. (For DpadHeal's own DH: macros this is the
+		-- /cast with the targeting fallbacks.)
+		local i = GetMacroIndexByName(o.name or "")
+		local body = i and i > 0 and GetMacroBody and GetMacroBody(i)
+		if body and body ~= "" then
+			t, macrotext = "macro", body
+		else
+			t, macro = "macro", o.name
+		end
 	elseif o and o.kind == "item" then t, item = "item", "item:" .. tostring(o.id) end
 	btn:SetAttribute("off" .. tag .. "type", t)
 	btn:SetAttribute("off" .. tag .. "spell", spell)

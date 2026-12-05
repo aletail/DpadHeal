@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: while DpadHeal is off, a d-pad slot whose original was a macro (one of DpadHeal's own `DH:` heal macros, or a macro from another addon) did nothing when pressed. WoW won't let one macro start another, and the d-pad slot is itself a macro. DpadHeal now runs a copy of the original macro's text instead.
+
 ## 1.1.2 (2026-12-04)
 
 - Fixed: with DpadHeal off, or on with no pick, a swapped heal or buff (for example Power Word: Fortitude) did nothing when you had no friendly hard target. Real spells on the gamepad bar fall back to your soft friendly target or yourself, and a plain macro doesn't. DpadHeal's macros now use the same fallbacks: your pick (when on), then your friendly target, your soft friendly target, then yourself. The same applies to a d-pad slot's original spell while DpadHeal is off.

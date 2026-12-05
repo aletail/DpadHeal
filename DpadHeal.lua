@@ -83,9 +83,11 @@ local function CanChange()
 	return true
 end
 
--- Keybinding menu labels: left out in this test build. The gamepad UI reads
--- these names when it shows button prompts, and a name set by an addon may
--- carry that addon's taint into the gamepad bindings.
+-- Keybinding menu labels
+BINDING_HEADER_DPADHEAL = "DpadHeal"
+_G["BINDING_NAME_CLICK DpadHealToggle:LeftButton"] = "Turn DpadHeal on/off"
+_G["BINDING_NAME_CLICK DpadHealButton:Up"] = "Previous party member"
+_G["BINDING_NAME_CLICK DpadHealButton:Down"] = "Next party member"
 
 ---------------------------------------------------------------------------
 -- On/off switch. A secure button (so your on/off key works in combat) that's
@@ -379,7 +381,6 @@ local ScanUnitFrames
 ScanUnitFrames = function()
 	lastScan = GetTime()
 	wipe(unitFrames)
-	if DB and DB.testOff and DB.testOff.glow then return end  -- test switch
 	local f = EnumerateFrames()
 	while f do
 		pcall(function()
@@ -431,7 +432,6 @@ end
 
 function DH.UpdateGlow()
 	for _, g in ipairs(glows) do g:Hide() end
-	if DB and DB.testOff and DB.testOff.glow then return end  -- test switch
 	local sel = DB and DB.mode or "focus"
 	if not (DB and DB.enabled) or not UnitExists(sel) then return end
 	local hits = Matches(sel)
@@ -671,7 +671,6 @@ end
 
 -- Put the slot back the way it was before DpadHeal (keeps the record unless asked).
 local function RestoreSlot(tag, forget)
-	if DB and DB.testNoSlots then return end
 	local rec = CDB.dpad[tag]
 	if not rec or not rec.slot then return end
 	if IsOurs(rec.slot, tag) then
@@ -692,7 +691,6 @@ end
 -- there before. Out of combat only.
 function DH.SyncDpad()
 	if not DB then return end
-	if DB.testNoSlots then return 99 end  -- test switch (/dph noslots)
 	if InCombatLockdown() then dpadPending = true; return end
 	if GetCursorInfo() then C_Timer.After(0.5, DH.SyncDpad); return end
 	dpadPending = false
@@ -774,7 +772,7 @@ local function GroupLabel(g)
 end
 
 function DH.UpdateRaidRoster()
-	if not DB or DB.testOff.attrs then return end  -- (test switch)
+	if not DB then return end
 	if InCombatLockdown() then rosterPending = true; return end
 	rosterPending = false
 	-- Clear the old layout.
@@ -947,7 +945,6 @@ end
 
 local syncPending = false
 function DH.SyncMacroBodies()
-	if DB and DB.testOff and DB.testOff.macros then return end  -- test switch
 	if InCombatLockdown() then syncPending = true; return end
 	syncPending = false
 	for i = (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 30), 1, -1 do
@@ -1001,7 +998,6 @@ end
 
 function DH.ConvertHeals(quiet)
 	if InCombatLockdown() then return false end
-	if DB and DB.testNoSlots then return false end  -- test switch (/dph noslots)
 	if GetCursorInfo() then
 		if quiet then return false end
 		ClearCursor()
@@ -1139,11 +1135,6 @@ local appliedToggleKeys
 
 function DH.ApplyToggleKeyOverride()
 	if InCombatLockdown() or not DB then return end
-	-- Test switch (/dph nokey): set no override binding at all.
-	if DB.testNoKey then
-		if appliedToggleKeys then ClearOverrideBindings(keyOwner); appliedToggleKeys = nil end
-		return
-	end
 	local keys = { GetBindingKey(TOGGLE_CMD) }
 	if DB.toggleKey then table.insert(keys, 1, DB.toggleKey) end
 	local sig = table.concat(keys, ",")
@@ -1182,7 +1173,6 @@ end
 -- Reacting to on/off
 ---------------------------------------------------------------------------
 local function ApplyPhase()
-	if DB and DB.testOff and DB.testOff.attrs then return end  -- test switch
 	local phase = GetCVarBool("ActionButtonUseKeyDown") and true or false
 	btn:SetAttribute("pressphase", phase)
 	toggle:SetAttribute("pressphase", phase)
@@ -1222,10 +1212,8 @@ local function Init()
 	if InCombatLockdown() then pendingInit = true; return end
 	pendingInit = false
 	ApplyPhase()
-	if not DB.testOff.attrs then  -- test switch
-		btn:SetAttribute("seltype", DB.mode)
-		toggle:SetAttribute("enabled", DB.enabled)
-	end
+	btn:SetAttribute("seltype", DB.mode)
+	toggle:SetAttribute("enabled", DB.enabled)
 	ApplyFocusFrame()
 	DH.ApplyToggleKeyOverride()
 	DH.UpdateGlow()
@@ -1844,92 +1832,6 @@ end
 ---------------------------------------------------------------------------
 SLASH_DPADHEAL1 = "/dpadheal"
 SLASH_DPADHEAL2 = "/dph"
----------------------------------------------------------------------------
--- Taint finder (test builds): looks through the game's global tables for
--- values that DpadHeal's code left behind (the game marks each one with the
--- addon that wrote it). Results go to chat and to DpadHealDB.taintFindings.
----------------------------------------------------------------------------
-local scanRunning = false
-local function OwnName(k)
-	return type(k) == "string" and (k:find("^DpadHeal") or k:find("DPADHEAL") or k:find("DpadHeal"))
-end
-function DH.TaintScan(label, quiet)
-	if scanRunning or not issecurevariable then return end
-	scanRunning = true
-	DB.taintFindings = DB.taintFindings or {}
-	local seen = {}
-	for _, f in ipairs(DB.taintFindings) do seen[f.where] = true end
-	local keys = {}
-	for k in pairs(_G) do keys[#keys + 1] = k end
-	local newCount, i, nodes = 0, 0, 0
-	local function record(where)
-		if seen[where] then return end
-		seen[where] = true
-		newCount = newCount + 1
-		table.insert(DB.taintFindings, { when = date("%H:%M:%S"), scan = label, where = where, last = DH.lastDid })
-	end
-	local function check(t, k, where)
-		local ok, sec, who = pcall(issecurevariable, t, k)
-		if ok and not sec and who == ADDON then record(where) end
-	end
-	local visited = {}
-	local function walk(t, path, depth)
-		if visited[t] or nodes > 300000 then return end
-		visited[t] = true
-		local n = 0
-		local ok = pcall(function()
-			for k, v in next, t do
-				n = n + 1
-				if n > 400 then break end
-				nodes = nodes + 1
-				local kname = (type(k) == "string" or type(k) == "number") and tostring(k) or ("<" .. type(k) .. ">")
-				check(t, k, path .. "." .. kname)
-				if depth < 3 and type(v) == "table" and not OwnName(k) then walk(v, path .. "." .. kname, depth + 1) end
-			end
-		end)
-	end
-	local ticker
-	ticker = C_Timer.NewTicker(0, function()
-		local stop = math.min(i + 300, #keys)
-		for j = i + 1, stop do
-			local k = keys[j]
-			if type(k) == "string" and not OwnName(k) then
-				local ok, sec, who = pcall(issecurevariable, k)
-				if ok and not sec and who == ADDON then record("_G." .. k) end
-				local v = rawget(_G, k)
-				if type(v) == "table" then walk(v, k, 1) end
-			end
-		end
-		i = stop
-		if i >= #keys then
-			ticker:Cancel()
-			scanRunning = false
-			if not quiet or newCount > 0 then
-				Print(("Taint scan (%s): %d new place(s) marked by DpadHeal, %d total. /dph scan list shows them."):format(label, newCount, #DB.taintFindings))
-			end
-		end
-	end)
-end
-
-local scanWatch = CreateFrame("Frame")
-scanWatch:RegisterEvent("PLAYER_LOGIN")
-scanWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
-scanWatch:RegisterEvent("LOOT_OPENED")
-local scannedCombat, scannedLoot = false, false
-scanWatch:SetScript("OnEvent", function(_, event)
-	if not DB then return end
-	if event == "PLAYER_LOGIN" then
-		DB.taintFindings = {}
-		C_Timer.After(10, function() DH.TaintScan("10s after login") end)
-	elseif event == "PLAYER_REGEN_DISABLED" and not scannedCombat then
-		scannedCombat = true
-		DH.TaintScan("first fight")
-	elseif event == "LOOT_OPENED" and not scannedLoot then
-		scannedLoot = true
-		DH.TaintScan("first loot")
-	end
-end)
-
 SlashCmdList.DPADHEAL = function(msg)
 	msg = (msg or ""):lower():match("^%s*(.-)%s*$")
 	if msg == "toggle" then
@@ -1945,44 +1847,8 @@ SlashCmdList.DPADHEAL = function(msg)
 		DH.QueueConvert()
 	elseif msg == "reset" then
 		DH.ConfirmReset()
-	elseif msg == "scan" then
-		DH.TaintScan("by hand")
-	elseif msg == "scan list" then
-		local list = DB.taintFindings or {}
-		local lines = { ("%d place(s) marked by DpadHeal:"):format(#list) }
-		for _, f in ipairs(list) do
-			lines[#lines + 1] = ("%s [%s] %s  (DpadHeal last: %s)"):format(f.when, f.scan, f.where, tostring(f.last))
-		end
-		DH.ShowTextWindow("DpadHeal taint scan", table.concat(lines, "\n"))
 	elseif msg == "debug" then
 		DH.ShowDebug()
-	elseif msg == "switches" then
-		local o = DB.testOff or {}
-		local function f(v) return v and "|cffff5555OFF|r" or "|cff55ff55on|r" end
-		Print(("Test switches - key: %s, slots: %s, glow: %s, ui: %s, init: %s, macros: %s"):format(
-			f(DB.testNoKey), f(DB.testNoSlots), f(o.glow), f(o.ui), f(o.init), f(o.macros)) .. ", attrs: " .. f(o.attrs))
-		Print("Hide focus frame: " .. (DB.hideFocusFrame and "|cffff5555yes|r" or "no")
-			.. ", DpadHeal " .. (DB.enabled and "on" or "off"))
-	elseif msg:match("^off ") then
-		local what = msg:match("^off (%a+)$")
-		if what == "glow" or what == "ui" or what == "init" or what == "macros" or what == "attrs" then
-			DB.testOff[what] = not DB.testOff[what] or nil
-			Print(("Test: %s is now %s. Quit the game fully and log back in to test."):format(
-				what, DB.testOff[what] and "OFF" or "back ON"))
-		else
-			Print("Test switches: /dph off glow, /dph off ui, /dph off init, /dph off macros, /dph off attrs")
-		end
-	elseif msg == "noslots" then
-		DB.testNoSlots = not DB.testNoSlots or nil
-		Print(DB.testNoSlots
-			and "Test: DpadHeal won't touch your action bars at all now. Quit the game fully and log back in to test."
-			or "Test: action bar changes are back ON. /reload to set things up again.")
-	elseif msg == "nokey" then
-		DB.testNoKey = not DB.testNoKey or nil
-		Print(DB.testNoKey
-			and "Test: the on/off key is now OFF (use /dph toggle). Log out fully and back in to test."
-			or "Test: the on/off key is back ON.")
-		DH.ApplyToggleKeyOverride()
 	elseif category then
 		DH.Did("opened settings (/dph)")
 		Settings.OpenToCategory(category:GetID())
@@ -2042,13 +1908,10 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		if DB.mode ~= "target" and DB.mode ~= "focus" then DB.mode = "focus" end
 		if DB.toggleKey == "PADSOCIAL" then DB.toggleKey = nil end
 		DB.healMethod = nil  -- setting from a pre-release test build
-		DB.testOff = DB.testOff or {}
-		if not DB.testOff.ui then
-			BuildSettings()
-			BuildHealSettings(category)
-		end
-	elseif DB and DB.testOff and DB.testOff.init then
-		return  -- test switch (/dph off init): do nothing after loading
+		-- Settings left behind by test builds.
+		DB.testOff, DB.testNoKey, DB.testNoSlots, DB.taintFindings = nil, nil, nil, nil
+		BuildSettings()
+		BuildHealSettings(category)
 	elseif event == "PLAYER_LOGIN" then
 		Init()
 	elseif event == "PLAYER_LOGOUT" then

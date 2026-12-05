@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: with WoW Forever's gamepad UI on, the first fight or loot after starting the game could make the game block its own gamepad bindings, loot window and buff timers and blame DpadHeal ("DpadHeal has been blocked"), until a /reload. The cause was DpadHeal adding its Reset confirmation to the game's shared popup list. The Reset confirmation is now DpadHeal's own small window.
+- The game's keybinding menu now lists DpadHeal's bindings by their raw names ("CLICK DpadHealToggle:LeftButton" and so on). DpadHeal's own settings page is where you set the on/off key.
+
 ## 1.1.3 (2026-12-05)
 
 - Changed: switching DpadHeal off now puts the real original actions back in your d-pad slots, instead of leaving DpadHeal's action there dressed up with the original's icon. Switching on records whatever is in the slots at that moment. If you switch off mid-fight, the slots act like the originals straight away and the originals go back in when the fight ends.
